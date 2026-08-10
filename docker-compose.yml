@@ -1,0 +1,106 @@
+services:
+  rdt-client:
+    image: rogerfar/rdtclient
+    container_name: rdt-client
+    ports:
+      - "6500:6500"
+    volumes:
+      - ./config/rdtclient:/data/db
+      - ./media/downloads:/data/downloads
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    restart: unless-stopped
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    ports:
+      - "9696:9696"
+    volumes:
+      - ./config/prowlarr:/config
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    restart: unless-stopped
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    ports:
+      - "8989:8989"
+    volumes:
+      - ./config/sonarr:/config
+      - ./media/downloads:/downloads
+      - ./media/tv:/tv
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    restart: unless-stopped
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    ports:
+      - "8191:8191"
+    environment:
+      - LOG_LEVEL=info
+      - TZ=${TZ}
+    restart: unless-stopped
+  
+  torrent-indexer-redis:
+    image: redis:alpine
+    container_name: torrent-indexer-redis
+    restart: unless-stopped
+
+  torrent-indexer:
+    image: felipemarinho97/torrent-indexer:latest
+    container_name: torrent-indexer
+    ports:
+      - "7006:7006"
+    environment:
+      - REDIS_HOST=torrent-indexer-redis
+      - FLARESOLVERR_ADDRESS=http://flaresolverr:8191
+    depends_on:
+      - torrent-indexer-redis
+    restart: unless-stopped
+  
+  
+  jellyfin:
+    image: lscr.io/linuxserver/jellyfin:latest
+    container_name: jellyfin  
+    ports:
+      - "8096:8096"
+    volumes:
+      - ./config/jellyfin:/config
+      - ./media/tv:/data/tv
+      - ./media/movies:/data/movies
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    restart: unless-stopped
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    ports:
+      - "7878:7878"
+    volumes:
+      - ./config/radarr:/config
+      - ./media/downloads:/downloads
+      - ./media/movies:/movies
+    environment:
+      - PUID=${PUID}
+      - PGID=${PGID}
+      - TZ=${TZ}
+    restart: unless-stopped
+
+
+  magnet-finder:
+    build: ./magnet-finder
+    container_name: magnet-finder
+    ports:
+      - "8888:8888"
+    env_file:
+      - ./magnet-finder/.env
+    restart: unless-stopped
