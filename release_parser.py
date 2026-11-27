@@ -87,6 +87,10 @@ def parse_release_path(relative_path: str, torrent_name: str = ""):
     return None, []
 
 
+def has_video_ext(filename: str) -> bool:
+    return filename.lower().endswith(tuple("." + e for e in VIDEO_EXTS))
+
+
 def looks_like_video(filename: str, size: int = 0) -> bool:
     """Para achar ficheiros que o Sonarr/Radarr não veem (ex.: extensão sem ponto)."""
     low = filename.lower()

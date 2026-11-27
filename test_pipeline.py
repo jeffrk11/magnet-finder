@@ -135,6 +135,27 @@ class TvFunnel(Base):
         self.assertEqual(r["stage"], "available")
         self.assertEqual(len(fake.sent), 1)
 
+    def test_promo_and_already_imported_are_not_warnings(self):
+        # Big Bang real: 24 eps já importados (fora da pasta) + vídeo promocional pequeno
+        fake = Fake(["Season 1/1 - A.mkv", "BLUDV.TV.mp4", "S01E03.ja.importado.mkv"])
+        fake.progress = 1
+        sizes = {"Season 1/1 - A.mkv": 500_000_000, "BLUDV.TV.mp4": 53_000_000}
+        orig = fake.handler
+
+        def handler(req):
+            resp = orig(req)
+            if req.url.path == "/api/v3/manualimport":
+                items = [i for i in resp.json() if i["relativePath"] in sizes]
+                for i in items:
+                    i["size"] = sizes[i["relativePath"]]
+                return httpx.Response(200, json=items)
+            return resp
+        fake.handler = handler
+        p = make(fake)
+        p.add(pl.new_request(HASH, "tv", 14, tvdb_id=79349))
+        run(p)
+        self.assertEqual(p.db[HASH]["unrecognized"], [])
+
     def test_nothing_recognized_fails_loudly(self):
         fake = Fake(["Nome sem numero.mkv", "Outro.mkv"])
         fake.progress = 1

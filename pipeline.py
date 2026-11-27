@@ -16,7 +16,7 @@ import time
 import httpx
 
 import store
-from release_parser import looks_like_video, parse_release_path
+from release_parser import has_video_ext, looks_like_video, parse_release_path
 
 ACTIVE = ("downloading", "importing", "imported")
 MAX_IMPORT_ATTEMPTS = 3
@@ -35,6 +35,17 @@ DEFAULT_QUALITY = {"quality": {"id": 1}, "revision": {"version": 1}}
 
 def _basename(path: str) -> str:
     return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+
+
+def _drop_promos(unrecognized, recognized_sizes):
+    """Tira vídeos promocionais do pack (ex.: 'BLUDV.TV.mp4', 53 MB entre episódios de 500 MB).
+
+    Só quando há episódios reconhecidos para comparar; senão lista tudo.
+    """
+    if not recognized_sizes:
+        return [rel for rel, _ in unrecognized]
+    median = sorted(recognized_sizes)[len(recognized_sizes) // 2]
+    return [rel for rel, size in unrecognized if size >= 0.2 * median]
 
 
 def new_request(hash_, type_, arr_id, tmdb_id=None, tvdb_id=None, title=""):
@@ -203,7 +214,11 @@ class Pipeline:
         return [i for i in resp.json() if i.get("path")]
 
     async def _invisible_files(self, c, hash_, seen):
-        """Vídeos do torrent que o Sonarr/Radarr não listam (ex.: 'Você émkv', sem ponto)."""
+        """Vídeos que o Sonarr/Radarr não conseguem ver: sem extensão de vídeo (ex.: 'Você émkv').
+
+        Um .mkv/.mp4 em falta no scan não conta: ou já foi importado (saiu da pasta) ou o
+        filterExistingFiles escondeu-o — avisar disso seria falso positivo.
+        """
         try:
             resp = await c.get(f"{self.rdt}/api/v2/torrents/files", params={"hash": hash_})
             files = resp.json() if resp.status_code == 200 else []
@@ -212,7 +227,7 @@ class Pipeline:
         out = []
         for f in files:
             name = _basename(f.get("name", ""))
-            if name not in seen and looks_like_video(name, f.get("size", 0)):
+            if name not in seen and not has_video_ext(name) and looks_like_video(name, f.get("size", 0)):
                 out.append(f"{name} (o Sonarr/Radarr não vê este ficheiro)")
         return out
 
@@ -261,6 +276,7 @@ class Pipeline:
         by_se = {(e["seasonNumber"], e["episodeNumber"]): e["id"] for e in episodes}
         targets, target_se = set(r["targets"]), {tuple(x) for x in r["target_se"]}
         to_import, unrecognized, seen = [], [], set()
+        sizes = {}
 
         for item in items:
             rel = item.get("relativePath") or item.get("name") or ""
@@ -273,13 +289,15 @@ class Pipeline:
                 # o nosso parser não soube, mas o Sonarr sim
                 se = [(e["seasonNumber"], e["episodeNumber"]) for e in item["episodes"]]
             if not se:
-                unrecognized.append(rel)
+                unrecognized.append((rel, item.get("size", 0)))
                 continue
+            sizes[rel] = item.get("size", 0)
             ids = [by_se[x] for x in se if x in by_se]
             to_import.append({**self._file_fields(r, item), "seriesId": sid, "episodeIds": ids})
             targets.update(ids)
             target_se.update(se)
 
+        unrecognized = _drop_promos(unrecognized, list(sizes.values()))
         first = r["attempts"] == 0
         if first:
             unrecognized += await self._invisible_files(c, r["hash"], seen)
