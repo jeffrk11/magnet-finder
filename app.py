@@ -7,8 +7,7 @@ import os
 import re
 from pathlib import Path
 
-import store
-from release_parser import parse_release_path
+from pipeline import Pipeline, new_request
 
 # carrega .env se existir
 env_file = Path(__file__).parent / ".env"
@@ -20,9 +19,6 @@ if env_file.exists():
 
 app = FastAPI()
 
-# hash -> {"type": "movie"|"tv", "id": radarr_movie_id|sonarr_series_id}; persistido em data/requests.json
-pending_imports: dict = store.load()
-
 TMDB_TOKEN = os.getenv("TMDB_TOKEN", "")
 RDT_URL = os.getenv("RDT_URL", "http://rdt-client:6500")
 SONARR_URL = os.getenv("SONARR_URL", "http://sonarr:8989")
@@ -31,6 +27,10 @@ RADARR_URL = os.getenv("RADARR_URL", "http://radarr:7878")
 RADARR_KEY = os.getenv("RADARR_KEY", "")
 BR_PROVIDERS = os.getenv("BR_PROVIDERS", "comando,bludv")
 TORBOX_TOKEN = os.getenv("TORBOX_TOKEN", "")
+JELLYFIN_URL = os.getenv("JELLYFIN_URL", "http://jellyfin:8096")
+JELLYFIN_KEY = os.getenv("JELLYFIN_KEY", "")
+
+pipeline = Pipeline(RDT_URL, SONARR_URL, SONARR_KEY, RADARR_URL, RADARR_KEY, JELLYFIN_URL, JELLYFIN_KEY)
 
 TORRENTIO_CONFIG = "language=portuguese|sort=qualitysize"
 if TORBOX_TOKEN:
@@ -52,130 +52,12 @@ class DownloadRequest(BaseModel):
     infoHash: str
     tmdbId: int | None = None
     tvdbId: int | None = None
+    title: str = ""
 
 
 @app.on_event("startup")
 async def startup():
-    asyncio.create_task(poll_and_import())
-
-
-async def poll_and_import():
-    while True:
-        await asyncio.sleep(30)
-        if not pending_imports:
-            continue
-        try:
-            async with httpx.AsyncClient(timeout=15) as client:
-                r = await client.get(f"{RDT_URL}/api/v2/torrents/info")
-                if r.status_code != 200:
-                    continue
-                for torrent in r.json():
-                    hash_ = (torrent.get("hash") or "").lower()
-                    if hash_ not in pending_imports:
-                        continue
-                    if torrent.get("progress", 0) < 1:
-                        continue
-                    entry = pending_imports[hash_]
-                    torrent_name = torrent.get("name", "")
-                    if entry["type"] == "movie":
-                        radarr_id = entry["id"]
-                        folder = f"/downloads/movies-radarr/{torrent_name}" if torrent_name else "/downloads/movies-radarr"
-                        scan = await client.get(
-                            f"{RADARR_URL}/api/v3/manualimport",
-                            headers={"X-Api-Key": RADARR_KEY},
-                            params={"folder": folder},
-                        )
-                        if scan.status_code != 200:
-                            continue
-                        items = [i for i in scan.json() if i.get("path")]
-                        if not items:
-                            continue
-                        await client.post(
-                            f"{RADARR_URL}/api/v3/command",
-                            headers={"X-Api-Key": RADARR_KEY},
-                            json={
-                                "name": "ManualImport",
-                                "importMode": "auto",
-                                "files": [{
-                                    "path": i["path"],
-                                    "movieId": radarr_id,
-                                    "quality": i.get("quality", {"quality": {"id": 1}, "revision": {"version": 1}}),
-                                    "languages": i.get("languages", [{"id": 1}]),
-                                    "releaseGroup": i.get("releaseGroup", ""),
-                                    "downloadId": hash_.upper(),
-                                    "shouldOverrideExistingFiles": False,
-                                } for i in items],
-                            },
-                        )
-                        pending_imports.pop(hash_, None)
-                        store.save(pending_imports)
-                        print(f"Imported movie {radarr_id} ({torrent_name})")
-                    else:
-                        series_id = entry["id"]
-                        entry["attempts"] = entry.get("attempts", 0) + 1
-                        store.save(pending_imports)
-                        folder = f"/downloads/tv-sonarr/{torrent_name}" if torrent_name else "/downloads/tv-sonarr"
-                        scan = await client.get(
-                            f"{SONARR_URL}/api/v3/manualimport",
-                            headers={"X-Api-Key": SONARR_KEY},
-                            params={"folder": folder, "filterExistingFiles": "true"},
-                        )
-                        if scan.status_code != 200:
-                            continue
-                        season_episode_ids: dict = {}
-                        to_import = []
-                        for i in scan.json():
-                            if not i.get("path"):
-                                continue
-                            rel = i.get("relativePath") or i.get("name") or ""
-                            season, episodes = parse_release_path(rel, torrent_name)
-                            if season is None or not episodes:
-                                print(f"Unrecognized episode file for series {series_id}: {rel}")
-                                continue
-                            if season not in season_episode_ids:
-                                ep_r = await client.get(
-                                    f"{SONARR_URL}/api/v3/episode",
-                                    headers={"X-Api-Key": SONARR_KEY},
-                                    params={"seriesId": series_id, "seasonNumber": season},
-                                )
-                                season_episode_ids[season] = {e["episodeNumber"]: e["id"] for e in ep_r.json()}
-                            episode_ids = [season_episode_ids[season][e] for e in episodes if e in season_episode_ids[season]]
-                            if not episode_ids:
-                                continue
-                            to_import.append({
-                                "path": i["path"],
-                                "seriesId": series_id,
-                                "episodeIds": episode_ids,
-                                "quality": i.get("quality", {"quality": {"id": 1}, "revision": {"version": 1}}),
-                                "languages": i.get("languages", [{"id": 1}]),
-                                "releaseGroup": i.get("releaseGroup", ""),
-                                "downloadId": hash_.upper(),
-                                "shouldOverrideExistingFiles": False,
-                            })
-                        if not to_import:
-                            pending_imports.pop(hash_, None)
-                            store.save(pending_imports)
-                            if entry["attempts"] == 1:
-                                print(f"FAILED importing series {series_id} ({torrent_name}): no episode recognized")
-                            else:
-                                print(f"Finished importing series {series_id} ({torrent_name})")
-                            continue
-                        await client.post(
-                            f"{SONARR_URL}/api/v3/command",
-                            headers={"X-Api-Key": SONARR_KEY},
-                            json={
-                                "name": "ManualImport",
-                                "importMode": "auto",
-                                "files": to_import,
-                            },
-                        )
-                        print(f"Imported {len(to_import)} file(s) for series {series_id} ({torrent_name}), attempt {entry['attempts']}")
-                        if entry["attempts"] >= 20:
-                            pending_imports.pop(hash_, None)
-                            store.save(pending_imports)
-                            print(f"Giving up on series {series_id} ({torrent_name}) after {entry['attempts']} attempts")
-        except Exception as e:
-            print(f"Poll error: {e}")
+    asyncio.create_task(pipeline.run())
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -282,9 +164,8 @@ async def download_movie(body: DownloadRequest):
         )
         if r.status_code != 200:
             raise HTTPException(status_code=r.status_code, detail=r.text)
-        if radarr_id:
-            pending_imports[body.infoHash.lower()] = {"type": "movie", "id": radarr_id}
-            store.save(pending_imports)
+        pipeline.add(new_request(body.infoHash.lower(), "movie", radarr_id,
+                                 tmdb_id=body.tmdbId, title=body.title))
         return {"ok": True}
 
 
@@ -315,37 +196,36 @@ async def status_page():
 
 @app.get("/api/status")
 async def get_status():
-    async with httpx.AsyncClient(timeout=10) as client:
-        rdt_task = client.get(f"{RDT_URL}/api/v2/torrents/info")
-        sonarr_task = client.get(
-            f"{SONARR_URL}/api/v3/queue",
-            headers={"X-Api-Key": SONARR_KEY},
-            params={"pageSize": 50},
-        )
-        rdt_r, sonarr_r = await asyncio.gather(rdt_task, sonarr_task, return_exceptions=True)
+    others, rdt_ok = [], True
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            torrents = await pipeline.rdt_torrents(client)
+        for h, t in torrents.items():
+            if h not in pipeline.db:
+                others.append({
+                    "name": t.get("name", ""),
+                    "progress": round(t.get("progress", 0) * 100, 1),
+                    "state": t.get("state", ""),
+                    "speed": t.get("dlspeed", 0),
+                })
+    except Exception as e:
+        rdt_ok = False
+        print(f"Status rdt-client error: {e!r}")
+    return {"requests": pipeline.listing(), "others": others, "rdt_ok": rdt_ok, "jellyfin": bool(JELLYFIN_KEY)}
 
-    torrents = []
-    if not isinstance(rdt_r, Exception):
-        for t in rdt_r.json():
-            torrents.append({
-                "name": t.get("name", ""),
-                "progress": round(t.get("progress", 0) * 100, 1),
-                "state": t.get("state", ""),
-                "size": t.get("total_size", 0),
-                "speed": t.get("dlspeed", 0),
-            })
 
-    queue = []
-    if not isinstance(sonarr_r, Exception):
-        for item in sonarr_r.json().get("records", []):
-            queue.append({
-                "title": item.get("title", ""),
-                "status": item.get("status", ""),
-                "tracked": item.get("trackedDownloadStatus", ""),
-                "progress": round(item.get("sizeleft", 0) and (1 - item["sizeleft"] / item["size"]) * 100 if item.get("size") else 0, 1),
-            })
+@app.post("/api/requests/{hash_}/retry")
+async def retry_request(hash_: str):
+    if not pipeline.retry(hash_.lower()):
+        raise HTTPException(status_code=404)
+    return {"ok": True}
 
-    return {"torrents": torrents, "queue": queue}
+
+@app.delete("/api/requests/{hash_}")
+async def delete_request(hash_: str):
+    if not pipeline.remove(hash_.lower()):
+        raise HTTPException(status_code=404)
+    return {"ok": True}
 
 
 @app.post("/api/download")
@@ -394,7 +274,6 @@ async def download(body: DownloadRequest):
         )
         if r.status_code != 200:
             raise HTTPException(status_code=r.status_code, detail=r.text)
-        if series_id:
-            pending_imports[body.infoHash.lower()] = {"type": "tv", "id": series_id}
-            store.save(pending_imports)
+        pipeline.add(new_request(body.infoHash.lower(), "tv", series_id,
+                                 tmdb_id=body.tmdbId, tvdb_id=body.tvdbId, title=body.title))
         return {"ok": True}
