@@ -35,6 +35,16 @@ ARR_DOWNLOAD_ROOT = os.getenv("ARR_DOWNLOAD_ROOT", "/data/downloads")
 DEFAULT_QUALITY = {"quality": {"id": 1}, "revision": {"version": 1}}
 
 
+# Estados (formato qBittorrent) em que o rdt-client ainda está a trazer ficheiros para o disco.
+# Atenção: progress=1 só quer dizer que o Real-Debrid acabou; a cópia local vem depois.
+STILL_LOCAL = {"downloading", "metaDL", "allocating", "moving", "checkingResumeData", "missingFiles"}
+
+
+def rdt_finished(t) -> bool:
+    state = t.get("state", "")
+    return t.get("progress", 0) >= 1 and not (state in STILL_LOCAL or state.endswith("DL"))
+
+
 def _basename(path: str) -> str:
     return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
@@ -165,7 +175,7 @@ class Pipeline:
                 return
             self._set(r, progress=round(t.get("progress", 0) * 100, 1), rd_state=t.get("state", ""),
                       torrent_name=t.get("name", ""), content_path=t.get("content_path", ""))
-            if t.get("progress", 0) < 1:
+            if not rdt_finished(t):
                 return
             if not r["arr_id"]:
                 self._fail(r, "baixado, mas sem id no Sonarr/Radarr — importar à mão")

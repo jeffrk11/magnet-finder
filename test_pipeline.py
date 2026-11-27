@@ -22,6 +22,7 @@ class Fake:
     def __init__(self, files, kind="tv"):
         self.kind = kind
         self.progress = 0.5
+        self.state = None  # None = derivado do progress
         self.files = files                         # relativos à pasta do torrent
         self.has_file = set()                      # episodeIds (tv) ou {"movie"}
         self.jf = set()                            # (s, e) ou {"movie"}
@@ -46,7 +47,7 @@ class Fake:
             if not self.torrent_present:
                 return httpx.Response(200, json=[])
             return httpx.Response(200, json=[{"hash": HASH, "name": TORRENT, "progress": self.progress,
-                                              "state": "downloading",
+                                              "state": self.state or ("pausedUP" if self.progress >= 1 else "downloading"),
                                               "content_path": f"/data/downloads/tv-sonarr/{TORRENT}/"}])
         if p == "/api/v2/torrents/files":
             return httpx.Response(200, json=[{"name": f"{TORRENT}/{f}", "size": 500_000_000} for f in self.files]
@@ -166,6 +167,19 @@ class TvFunnel(Base):
         p.add(pl.new_request(HASH, "tv", 14, tvdb_id=79349))
         run(p)
         self.assertEqual(p.db[HASH]["unrecognized"], [])
+
+    def test_waits_for_local_copy_after_real_debrid(self):
+        # visto ao vivo: progress=1 com state=downloading, pasta ainda inexistente
+        fake = Fake(["Season 1/1 - A.mkv"])
+        fake.progress, fake.state = 1, "downloading"
+        p = make(fake)
+        p.add(pl.new_request(HASH, "tv", 14, tvdb_id=79349))
+        run(p, 3)
+        self.assertEqual(p.db[HASH]["stage"], "downloading")
+        self.assertEqual(fake.sent, [])
+        fake.state = "pausedUP"
+        run(p)
+        self.assertEqual(p.db[HASH]["stage"], "importing")
 
     def test_nothing_recognized_fails_loudly(self):
         fake = Fake(["Nome sem numero.mkv", "Outro.mkv"])

@@ -93,7 +93,8 @@ function funnel(r, hasJellyfin) {
   const arr = r.type === 'tv' ? 'Sonarr' : 'Radarr';
   const exp = r.expected || (r.type === 'movie' ? 1 : 0);
 
-  const rd = reached > 0 ? '100%' : `${r.progress}%`;
+  const rd = reached > 0 ? '100%'
+    : r.progress >= 100 ? 'a copiar para o servidor…' : `${r.progress}%`;
   let imp;
   if (reached < 1) imp = '—';
   else if (reached > 1) imp = r.type === 'tv' ? `${r.imported}/${exp} episódios` : 'importado';
