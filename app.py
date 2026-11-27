@@ -7,6 +7,8 @@ import os
 import re
 from pathlib import Path
 
+from release_parser import parse_release_path
+
 # carrega .env se existir
 env_file = Path(__file__).parent / ".env"
 if env_file.exists():
@@ -18,17 +20,6 @@ if env_file.exists():
 app = FastAPI()
 
 pending_imports: dict = {}  # hash -> {"type": "movie"|"tv", "id": radarr_movie_id|sonarr_series_id}
-
-EPISODE_RE = re.compile(r"[Ss](\d{1,3})((?:[-_. ]?[Ee]\d{1,3})+)")
-
-
-def parse_episodes(name: str):
-    m = EPISODE_RE.search(name)
-    if not m:
-        return None, []
-    season = int(m.group(1))
-    episodes = [int(e) for e in re.findall(r"[Ee](\d{1,3})", m.group(2))]
-    return season, episodes
 
 TMDB_TOKEN = os.getenv("TMDB_TOKEN", "")
 RDT_URL = os.getenv("RDT_URL", "http://rdt-client:6500")
@@ -132,8 +123,10 @@ async def poll_and_import():
                         for i in scan.json():
                             if not i.get("path"):
                                 continue
-                            season, episodes = parse_episodes(i.get("relativePath") or i.get("name") or "")
+                            rel = i.get("relativePath") or i.get("name") or ""
+                            season, episodes = parse_release_path(rel, torrent_name)
                             if season is None or not episodes:
+                                print(f"Unrecognized episode file for series {series_id}: {rel}")
                                 continue
                             if season not in season_episode_ids:
                                 ep_r = await client.get(
@@ -157,7 +150,10 @@ async def poll_and_import():
                             })
                         if not to_import:
                             pending_imports.pop(hash_, None)
-                            print(f"Finished importing series {series_id} ({torrent_name})")
+                            if entry["attempts"] == 1:
+                                print(f"FAILED importing series {series_id} ({torrent_name}): no episode recognized")
+                            else:
+                                print(f"Finished importing series {series_id} ({torrent_name})")
                             continue
                         await client.post(
                             f"{SONARR_URL}/api/v3/command",
