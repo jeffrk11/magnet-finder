@@ -74,6 +74,7 @@
 let imdbId = '';
 let currentTmdbId = null;
 let currentTvdbId = null;
+let currentTitle = '';
 let showSeasons = [];
 let onlyBR = false;
 let allStreams = [];
@@ -118,6 +119,7 @@ async function openShow(show) {
   document.getElementById('overlay').classList.add('open');
 
   currentTmdbId = show.id;
+  currentTitle = show.name || show.title || '';
   const r = await fetch(`/api/show/${show.id}?type=${currentType}`);
   const data = await r.json();
   imdbId = data.imdb_id;
@@ -201,13 +203,14 @@ async function addDownload(hash, name) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
       infoHash: hash,
-      tmdbId: currentType === 'movie' ? currentTmdbId : null,
-      tvdbId: currentType === 'tv' ? currentTvdbId : null
+      tmdbId: currentTmdbId,
+      tvdbId: currentType === 'tv' ? currentTvdbId : null,
+      title: currentTitle
     })
   });
   const msg = document.getElementById('msg');
   if (r.ok) {
-    msg.textContent = '✓ Download adicionado! Aparecerá no Radarr/Sonarr em breve.';
+    msg.innerHTML = '✓ Download adicionado! Acompanhe em <a href="/status" style="color:inherit">Status</a>.';
     msg.className = 'msg ok';
   } else {
     msg.textContent = '✗ Erro ao adicionar download.';

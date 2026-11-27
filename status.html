@@ -6,23 +6,43 @@
 <title>Status</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: #111; color: #eee; font-family: sans-serif; padding: 16px; }
+  body { background: #111; color: #eee; font-family: sans-serif; padding: 16px; max-width: 760px; margin: 0 auto; }
   nav { display: flex; gap: 12px; margin-bottom: 20px; }
   nav a { color: #888; text-decoration: none; font-size: 15px; }
   nav a.active { color: #e94560; font-weight: bold; }
-  h2 { font-size: 16px; color: #aaa; margin-bottom: 10px; margin-top: 20px; }
-  .card { background: #1e1e1e; border-radius: 8px; padding: 14px; margin-bottom: 10px; }
-  .card-title { font-size: 14px; font-weight: bold; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .progress-bar { background: #333; border-radius: 4px; height: 6px; margin-bottom: 6px; }
-  .progress-fill { background: #e94560; height: 6px; border-radius: 4px; transition: width 0.5s; }
-  .progress-fill.done { background: #2ecc71; }
-  .meta { font-size: 11px; color: #888; display: flex; gap: 12px; flex-wrap: wrap; }
-  .badge { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: bold; }
-  .badge.ok { background: #2ecc71; color: #000; }
-  .badge.warn { background: #f39c12; color: #000; }
-  .badge.err { background: #e94560; color: #fff; }
+  h2 { font-size: 13px; color: #888; margin: 22px 0 10px; text-transform: uppercase; letter-spacing: .05em; }
+  .card { background: #1e1e1e; border-radius: 8px; padding: 14px; margin-bottom: 10px; border-left: 3px solid #333; }
+  .card.failed { border-left-color: #e94560; }
+  .card.available { border-left-color: #2ecc71; }
+  .card.active { border-left-color: #f39c12; }
+  .title { font-size: 15px; font-weight: bold; }
+  .sub { font-size: 11px; color: #777; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .funnel { display: flex; align-items: stretch; gap: 6px; margin-top: 12px; }
+  .step { flex: 1; background: #262626; border-radius: 6px; padding: 8px; min-width: 0; }
+  .step .name { font-size: 10px; color: #888; text-transform: uppercase; letter-spacing: .04em; }
+  .step .val { font-size: 13px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .step.done { background: #17301f; } .step.done .val { color: #2ecc71; }
+  .step.run { background: #33280f; } .step.run .val { color: #f5b041; }
+  .step.err { background: #3a1820; } .step.err .val { color: #ff6b81; }
+  .step.idle .val { color: #555; }
+  .arrow { color: #444; align-self: center; font-size: 12px; }
+  .bar { background: #333; border-radius: 3px; height: 4px; margin-top: 6px; overflow: hidden; }
+  .bar div { background: #f5b041; height: 4px; transition: width .5s; }
+  .step.done .bar div { background: #2ecc71; }
+  .error { margin-top: 10px; font-size: 13px; color: #ff6b81; }
+  .warn { margin-top: 10px; font-size: 12px; color: #f5b041; }
+  details { margin-top: 6px; font-size: 12px; color: #aaa; }
+  details summary { cursor: pointer; color: #f5b041; }
+  details li { margin: 3px 0 0 18px; word-break: break-all; }
+  .actions { margin-top: 10px; display: flex; gap: 8px; }
+  button { background: #333; color: #eee; border: none; border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+  button.primary { background: #e94560; color: #fff; }
+  .other { background: #1a1a1a; border-radius: 6px; padding: 10px; margin-bottom: 6px; font-size: 12px; }
+  .other .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #bbb; }
+  .other .m { color: #666; margin-top: 3px; }
   .empty { text-align: center; padding: 24px; color: #555; }
-  .refresh { font-size: 12px; color: #555; text-align: right; margin-bottom: 8px; }
+  .refresh { font-size: 12px; color: #555; text-align: right; }
+  @media (max-width: 520px) { .funnel { flex-direction: column; } .arrow { display: none; } }
 </style>
 </head>
 <body>
@@ -33,73 +53,104 @@
 
 <div class="refresh" id="lastUpdate"></div>
 
-<h2>Downloads (rdt-client)</h2>
-<div id="torrents"><div class="empty">Carregando...</div></div>
+<h2>Pedidos</h2>
+<div id="requests"><div class="empty">Carregando...</div></div>
 
-<h2>Fila Sonarr</h2>
-<div id="queue"><div class="empty">Carregando...</div></div>
+<h2>Outros downloads no rdt-client</h2>
+<div id="others"></div>
 
 <script>
-function formatBytes(b) {
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function speed(b) {
   if (!b) return '';
-  if (b > 1e9) return (b/1e9).toFixed(1) + ' GB/s';
   if (b > 1e6) return (b/1e6).toFixed(1) + ' MB/s';
   return (b/1e3).toFixed(0) + ' KB/s';
 }
 
-function stateBadge(state) {
-  if (!state) return '';
-  const s = state.toLowerCase();
-  if (s.includes('download')) return '<span class="badge ok">Baixando</span>';
-  if (s.includes('complete') || s.includes('finish')) return '<span class="badge ok">Concluído</span>';
-  if (s.includes('error') || s.includes('fail')) return '<span class="badge err">Erro</span>';
-  return `<span class="badge warn">${state}</span>`;
+function ago(ts) {
+  const s = Date.now()/1000 - ts;
+  if (s < 90) return 'agora';
+  if (s < 3600) return Math.round(s/60) + ' min';
+  if (s < 86400) return Math.round(s/3600) + ' h';
+  return Math.round(s/86400) + ' d';
 }
 
-function sonarrBadge(status, tracked) {
-  if (tracked === 'warning') return '<span class="badge warn">Aviso</span>';
-  if (status === 'completed') return '<span class="badge ok">Concluído</span>';
-  if (status === 'downloading') return '<span class="badge ok">Baixando</span>';
-  if (status === 'failed') return '<span class="badge err">Falhou</span>';
-  return `<span class="badge warn">${status}</span>`;
+const ORDER = ['downloading', 'importing', 'imported', 'available'];
+
+function step(name, cls, val, pct) {
+  const bar = pct == null ? '' : `<div class="bar"><div style="width:${pct}%"></div></div>`;
+  return `<div class="step ${cls}"><div class="name">${name}</div><div class="val">${val}</div>${bar}</div>`;
+}
+
+function funnel(r, hasJellyfin) {
+  const failed = r.stage === 'failed';
+  // em que etapa parou: a falha pertence à primeira etapa não concluída
+  const reached = failed ? (r.failed_step ?? 0) : ORDER.indexOf(r.stage);
+  const cls = i => i < reached ? 'done' : i === reached ? (failed ? 'err' : 'run') : 'idle';
+  const arr = r.type === 'tv' ? 'Sonarr' : 'Radarr';
+  const exp = r.expected || (r.type === 'movie' ? 1 : 0);
+
+  const rd = reached > 0 ? '100%' : `${r.progress}%`;
+  let imp;
+  if (reached < 1) imp = '—';
+  else if (reached > 1) imp = r.type === 'tv' ? `${r.imported}/${exp} episódios` : 'importado';
+  else if (failed) imp = r.type === 'tv' && exp ? `${r.imported}/${exp}` : 'falhou';
+  else imp = r.import_msg ? esc(r.import_msg) : 'a importar…';
+
+  let jf;
+  if (!hasJellyfin) jf = 'sem chave';
+  else if (reached < 2) jf = '—';
+  else if (r.stage === 'available') jf = r.type === 'tv' ? `${exp}/${exp} episódios` : 'disponível';
+  else jf = r.type === 'tv' ? `${r.jellyfin ?? 0}/${exp}` : (failed ? 'não apareceu' : 'à espera do scan');
+
+  const pctImp = reached === 1 && r.type === 'tv' && exp ? Math.round(100 * r.imported / exp) : null;
+  return `<div class="funnel">
+    ${step('Real-Debrid', cls(0), rd, reached === 0 ? r.progress : null)}<span class="arrow">▶</span>
+    ${step(arr, cls(1), imp, pctImp)}<span class="arrow">▶</span>
+    ${step('Jellyfin', hasJellyfin ? cls(2) : 'idle', jf, null)}
+  </div>`;
+}
+
+function card(r, hasJellyfin) {
+  const state = r.stage === 'failed' ? 'failed' : r.stage === 'available' ? 'available' : 'active';
+  const unrec = r.unrecognized || [];
+  const unrecHtml = unrec.length ? `
+    <details${r.stage === 'failed' ? ' open' : ''}><summary>${unrec.length} ficheiro(s) não reconhecido(s) — importar à mão</summary>
+      <ul>${unrec.map(u => `<li>${esc(u)}</li>`).join('')}</ul></details>` : '';
+  const actions = r.stage === 'failed'
+    ? `<div class="actions"><button class="primary" onclick="act('${r.hash}','retry')">Tentar de novo</button>
+       <button onclick="act('${r.hash}','delete')">Remover</button></div>`
+    : r.stage === 'available' ? `<div class="actions"><button onclick="act('${r.hash}','delete')">Remover</button></div>` : '';
+  return `<div class="card ${state}">
+    <div class="title">${esc(r.title || r.torrent_name || r.hash)}</div>
+    <div class="sub">${esc(r.torrent_name)} · ${ago(r.created)}</div>
+    ${funnel(r, hasJellyfin)}
+    ${r.error ? `<div class="error">✗ ${esc(r.error)}</div>` : ''}
+    ${unrecHtml}
+    ${actions}
+  </div>`;
+}
+
+async function act(hash, what) {
+  if (what === 'delete' && !confirm('Remover este pedido da lista? (não apaga ficheiros)')) return;
+  await fetch(what === 'retry' ? `/api/requests/${hash}/retry` : `/api/requests/${hash}`,
+              {method: what === 'retry' ? 'POST' : 'DELETE'});
+  load();
 }
 
 async function load() {
-  const r = await fetch('/api/status');
-  const data = await r.json();
+  const data = await (await fetch('/api/status')).json();
+  const reqEl = document.getElementById('requests');
+  reqEl.innerHTML = data.requests.length
+    ? data.requests.map(r => card(r, data.jellyfin)).join('')
+    : '<div class="empty">Nenhum pedido ainda.</div>';
 
-  const torrentsEl = document.getElementById('torrents');
-  if (!data.torrents.length) {
-    torrentsEl.innerHTML = '<div class="empty">Nenhum download ativo.</div>';
-  } else {
-    torrentsEl.innerHTML = data.torrents.map(t => `
-      <div class="card">
-        <div class="card-title">${t.name}</div>
-        <div class="progress-bar"><div class="progress-fill ${t.progress >= 100 ? 'done' : ''}" style="width:${t.progress}%"></div></div>
-        <div class="meta">
-          ${stateBadge(t.state)}
-          <span>${t.progress}%</span>
-          ${t.speed ? '<span>' + formatBytes(t.speed) + '</span>' : ''}
-        </div>
-      </div>
-    `).join('');
-  }
-
-  const queueEl = document.getElementById('queue');
-  if (!data.queue.length) {
-    queueEl.innerHTML = '<div class="empty">Fila vazia.</div>';
-  } else {
-    queueEl.innerHTML = data.queue.map(q => `
-      <div class="card">
-        <div class="card-title">${q.title}</div>
-        <div class="progress-bar"><div class="progress-fill ${q.progress >= 100 ? 'done' : ''}" style="width:${q.progress}%"></div></div>
-        <div class="meta">
-          ${sonarrBadge(q.status, q.tracked)}
-          <span>${q.progress}%</span>
-        </div>
-      </div>
-    `).join('');
-  }
+  const othersEl = document.getElementById('others');
+  othersEl.innerHTML = data.others.length
+    ? data.others.map(t => `<div class="other"><div class="n">${esc(t.name)}</div>
+        <div class="m">${t.progress}% · ${esc(t.state)} ${speed(t.speed)}</div></div>`).join('')
+    : `<div class="empty">${data.rdt_ok ? 'Nenhum.' : '<span style="color:#ff6b81">rdt-client inacessível</span>'}</div>`;
 
   document.getElementById('lastUpdate').textContent = 'Atualizado: ' + new Date().toLocaleTimeString('pt-BR');
 }

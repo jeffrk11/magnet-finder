@@ -103,4 +103,6 @@ services:
       - "8888:8888"
     env_file:
       - ./magnet-finder/.env
+    volumes:
+      - ./magnet-finder/data:/app/data
     restart: unless-stopped

@@ -1,0 +1,77 @@
+"""python -m unittest test_release_parser — casos tirados de releases reais."""
+import unittest
+
+from release_parser import looks_like_video, parse_release_path
+
+DEXTER = "Dexter - Todas Temporada Completa 720p BDRip Bluray Dublado"
+
+
+class SceneNames(unittest.TestCase):
+    def test_sxxeyy(self):
+        self.assertEqual(parse_release_path("President.Curtis.S01E05.1080p.WEB-DL.DUAL.5.1.mkv"), (1, [5]))
+
+    def test_multi_episode(self):
+        self.assertEqual(parse_release_path("Show.S02E01E02.720p.mkv"), (2, [1, 2]))
+        self.assertEqual(parse_release_path("Show.S02E01-E02.720p.mkv"), (2, [1, 2]))
+
+    def test_cross_format(self):
+        self.assertEqual(parse_release_path("Show 3x07 Nome.mkv"), (3, [7]))
+
+    def test_scene_wins_over_folder(self):
+        self.assertEqual(parse_release_path("Season 9/Show.S02E03.mkv"), (2, [3]))
+
+
+class BrFolderNames(unittest.TestCase):
+    def test_dexter_subfolder(self):
+        self.assertEqual(
+            parse_release_path("Dexter - 6ª Temporada Completa 720p/7 - Nebrasca.mkv", DEXTER), (6, [7]))
+
+    def test_weird_spacing(self):
+        self.assertEqual(
+            parse_release_path("Dexter - 6ª Temporada Completa 720p/10  -Ricochet Rabbit.mkv", DEXTER), (6, [10]))
+
+    def test_avi_and_1080p_folder(self):
+        self.assertEqual(
+            parse_release_path("Dexter - 8ª Temporada Completa 1080p/12 - Lembre-se dos Monstros - Final.mkv", DEXTER),
+            (8, [12]))
+        self.assertEqual(
+            parse_release_path("Dexter - 4ª Temporada Completa 720p/3 - Cegado Pela Luz.avi", DEXTER), (4, [3]))
+
+    def test_other_season_words(self):
+        self.assertEqual(parse_release_path("Temporada 2/05 - Nome.mkv"), (2, [5]))
+        self.assertEqual(parse_release_path("Season 3/E04 - Nome.mp4"), (3, [4]))
+        self.assertEqual(parse_release_path("Show.S05.720p/01.mkv"), (5, [1]))
+
+    def test_season_from_torrent_name(self):
+        torrent = "Big Bang - A Teoria 2010 - 5ª Temporada Completa (720p) Acesse o ORIGINAL WWW.BLUDV.TV"
+        self.assertEqual(parse_release_path("3 - Nome.mkv", torrent), (5, [3]))
+
+    def test_year_is_not_a_season(self):
+        self.assertEqual(parse_release_path("2010 Temporada/1 - Nome.mkv"), (None, []))
+
+
+class Unrecognized(unittest.TestCase):
+    def test_loose_file_in_multi_season_pack(self):
+        # 4 episódios do Dexter estavam soltos na raiz: não dá para saber a temporada
+        self.assertEqual(parse_release_path("2 - Era Uma Vez.mkv", DEXTER), (None, []))
+
+    def test_resolution_is_not_an_episode(self):
+        self.assertEqual(parse_release_path("Season 1/720p - Nome.mkv"), (None, []))
+        self.assertEqual(parse_release_path("Season 1/1080p.mkv"), (None, []))
+
+    def test_no_number(self):
+        self.assertEqual(parse_release_path("Season 1/Nome.mkv"), (None, []))
+
+
+class VideoDetection(unittest.TestCase):
+    def test_extension_without_dot(self):
+        self.assertTrue(looks_like_video("1 - Você émkv"))
+
+    def test_junk(self):
+        self.assertFalse(looks_like_video("www.BRSHARES.com.jpg", 50_000))
+        self.assertFalse(looks_like_video("Mais Lançamentos.txt", 1_000))
+        self.assertFalse(looks_like_video("Show.S01E01.sample.mkv"))
+
+
+if __name__ == "__main__":
+    unittest.main()

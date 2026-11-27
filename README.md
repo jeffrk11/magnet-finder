@@ -7,14 +7,30 @@ App de busca de filmes/séries (TMDB + Torrentio) que envia magnets para o Real-
 ```
 busca (TMDB) → streams (Torrentio) → magnet → rdt-client (Real-Debrid)
                                                      │
-                                        poll_and_import (a cada 30s)
+                                  pipeline.py (a cada 30s, por pedido)
                                                      │
-                                     manual-import no Radarr/Sonarr
+                       ManualImport no Sonarr/Radarr (confirmado pela contagem real)
                                                      │
-                                              biblioteca → Jellyfin
+                         pedido de scan ao Jellyfin → confirma que o título aparece
 ```
 
 O filtro de releases prioriza torrents BR/dual/legendado (`BR_PROVIDERS`) antes de listar o resto.
+
+### Funil de cada pedido (`/status`)
+
+`downloading → importing → imported → available`, ou `failed` com o motivo.
+
+- **Real-Debrid**: progresso no rdt-client.
+- **Sonarr/Radarr**: o scan de import manual da pasta do torrent; cada ficheiro é ligado a
+  episódios por `release_parser.py` (SxxEyy, 6x07, ou formato BR `6ª Temporada/7 - Nome.mkv`).
+  Ficheiros que não dá para identificar, ou que o Sonarr não vê (extensão sem ponto), aparecem
+  como "não reconhecidos" no cartão. Só passa à etapa seguinte quando os episódios têm ficheiro
+  de facto.
+- **Jellyfin**: depois do import pede um scan da biblioteca e conta os episódios/filme pelo id
+  TVDB/TMDB. Sem `JELLYFIN_KEY` o funil acaba no import.
+
+Os pedidos ficam em `data/requests.json` (sobrevivem a reinícios). Disponíveis somem da lista
+após 7 dias; falhados ficam até "Tentar de novo" ou "Remover".
 
 ## Serviços da stack (`docker-compose.yml`)
 
@@ -69,4 +85,11 @@ docker compose up -d --build magnet-finder
 - `GET /api/torrents/movie/{imdb_id}` — streams de filme via Torrentio
 - `GET /api/torrents/{imdb_id}/{season}/{episode}` — streams de episódio
 - `POST /api/download/movie` / `POST /api/download` — envia magnet ao rdt-client e agenda o import
-- `GET /api/status` — estado dos downloads/imports pendentes
+- `GET /api/status` — pedidos com a etapa do funil + outros torrents do rdt-client
+- `POST /api/requests/{hash}/retry` / `DELETE /api/requests/{hash}` — repetir ou tirar um pedido da lista
+
+## Testes
+
+```bash
+python -m unittest test_release_parser test_pipeline
+```
