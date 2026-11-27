@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 
+import store
 from release_parser import parse_release_path
 
 # carrega .env se existir
@@ -19,7 +20,8 @@ if env_file.exists():
 
 app = FastAPI()
 
-pending_imports: dict = {}  # hash -> {"type": "movie"|"tv", "id": radarr_movie_id|sonarr_series_id}
+# hash -> {"type": "movie"|"tv", "id": radarr_movie_id|sonarr_series_id}; persistido em data/requests.json
+pending_imports: dict = store.load()
 
 TMDB_TOKEN = os.getenv("TMDB_TOKEN", "")
 RDT_URL = os.getenv("RDT_URL", "http://rdt-client:6500")
@@ -106,10 +108,12 @@ async def poll_and_import():
                             },
                         )
                         pending_imports.pop(hash_, None)
+                        store.save(pending_imports)
                         print(f"Imported movie {radarr_id} ({torrent_name})")
                     else:
                         series_id = entry["id"]
                         entry["attempts"] = entry.get("attempts", 0) + 1
+                        store.save(pending_imports)
                         folder = f"/downloads/tv-sonarr/{torrent_name}" if torrent_name else "/downloads/tv-sonarr"
                         scan = await client.get(
                             f"{SONARR_URL}/api/v3/manualimport",
@@ -150,6 +154,7 @@ async def poll_and_import():
                             })
                         if not to_import:
                             pending_imports.pop(hash_, None)
+                            store.save(pending_imports)
                             if entry["attempts"] == 1:
                                 print(f"FAILED importing series {series_id} ({torrent_name}): no episode recognized")
                             else:
@@ -167,6 +172,7 @@ async def poll_and_import():
                         print(f"Imported {len(to_import)} file(s) for series {series_id} ({torrent_name}), attempt {entry['attempts']}")
                         if entry["attempts"] >= 20:
                             pending_imports.pop(hash_, None)
+                            store.save(pending_imports)
                             print(f"Giving up on series {series_id} ({torrent_name}) after {entry['attempts']} attempts")
         except Exception as e:
             print(f"Poll error: {e}")
@@ -278,6 +284,7 @@ async def download_movie(body: DownloadRequest):
             raise HTTPException(status_code=r.status_code, detail=r.text)
         if radarr_id:
             pending_imports[body.infoHash.lower()] = {"type": "movie", "id": radarr_id}
+            store.save(pending_imports)
         return {"ok": True}
 
 
@@ -389,4 +396,5 @@ async def download(body: DownloadRequest):
             raise HTTPException(status_code=r.status_code, detail=r.text)
         if series_id:
             pending_imports[body.infoHash.lower()] = {"type": "tv", "id": series_id}
+            store.save(pending_imports)
         return {"ok": True}
