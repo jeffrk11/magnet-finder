@@ -1,7 +1,8 @@
 """Descobre (temporada, episódios) a partir do caminho de um ficheiro dentro de um torrent.
 
 Ordem de tentativas:
-1. Padrão de cena no nome do ficheiro: S06E07, S06E07E08, S06E07-E08.
+1. Padrão de cena no nome do ficheiro: S06E07, S06E07E08, S06E07-E08,
+   e a variante BR T06E07 / T06.E07.
 2. Padrão 6x07 no nome do ficheiro.
 3. Formato comum em releases BR, sem SxxEyy:
        "Dexter - 6ª Temporada Completa 720p/7 - Nebrasca.mkv"
@@ -13,13 +14,14 @@ como "não reconhecido" em vez de adivinhar.
 """
 import re
 
-SCENE_RE = re.compile(r"[Ss](\d{1,3})((?:[-_. ]?[Ee]\d{1,3})+)")
+# S01E02 (cena) ou T01E02 / T01.E02 (BR: T de Temporada); aceita E02E03 / E02-E03
+SCENE_RE = re.compile(r"(?<![A-Za-z0-9])[SsTt](\d{1,3})((?:[-_. ]?[Ee]\d{1,3})+)(?![0-9])")
 CROSS_RE = re.compile(r"(?<!\d)(\d{1,2})x(\d{2,3})(?!\d)")
 
 SEASON_RES = [
     re.compile(r"(?<!\d)(\d{1,2})\s*[ªºa°]?\s*temporada", re.I),   # 6ª Temporada
     re.compile(r"temporada\s*(\d{1,2})(?!\d)", re.I),               # Temporada 6
-    re.compile(r"season\s*(\d{1,2})(?!\d)", re.I),                  # Season 6
+    re.compile(r"(?:season|saison)\s*(\d{1,2})(?!\d)", re.I),      # Season 6 / Saison 6
     re.compile(r"(?:^|[\s._\-\[(])S(\d{1,2})(?=$|[\s._\-\])])", re.I),  # Show.S06.720p
 ]
 
