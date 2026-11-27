@@ -25,6 +25,8 @@ SONARR_URL = os.getenv("SONARR_URL", "http://sonarr:8989")
 SONARR_KEY = os.getenv("SONARR_KEY", "")
 RADARR_URL = os.getenv("RADARR_URL", "http://radarr:7878")
 RADARR_KEY = os.getenv("RADARR_KEY", "")
+SONARR_ROOT = os.getenv("SONARR_ROOT", "/data/tv")
+RADARR_ROOT = os.getenv("RADARR_ROOT", "/data/movies")
 BR_PROVIDERS = os.getenv("BR_PROVIDERS", "comando,bludv")
 TORBOX_TOKEN = os.getenv("TORBOX_TOKEN", "")
 JELLYFIN_URL = os.getenv("JELLYFIN_URL", "http://jellyfin:8096")
@@ -148,7 +150,7 @@ async def download_movie(body: DownloadRequest):
                     json={
                         "tmdbId": body.tmdbId,
                         "qualityProfileId": 1,
-                        "rootFolderPath": "/movies",
+                        "rootFolderPath": RADARR_ROOT,
                         "monitored": True,
                         "addOptions": {"searchForMovie": False},
                     },
@@ -251,7 +253,7 @@ async def download(body: DownloadRequest):
                 series_resource.update({
                     "qualityProfileId": 1,
                     "languageProfileId": 1,
-                    "rootFolderPath": "/tv",
+                    "rootFolderPath": SONARR_ROOT,
                     "monitored": True,
                     "seasonFolder": True,
                     "addOptions": {"searchForMissingEpisodes": False, "monitor": "none"},

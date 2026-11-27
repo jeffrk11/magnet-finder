@@ -31,8 +31,7 @@ services:
       - "8989:8989"
     volumes:
       - ./config/sonarr:/config
-      - ./media/downloads:/downloads
-      - ./media/tv:/tv
+      - ./media:/data
     environment:
       - PUID=${PUID}
       - PGID=${PGID}
@@ -87,8 +86,7 @@ services:
       - "7878:7878"
     volumes:
       - ./config/radarr:/config
-      - ./media/downloads:/downloads
-      - ./media/movies:/movies
+      - ./media:/data
     environment:
       - PUID=${PUID}
       - PGID=${PGID}

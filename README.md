@@ -46,7 +46,11 @@ após 7 dias; falhados ficam até "Tentar de novo" ou "Remover".
 | Jellyfin | `jellyfin` | 8096 | Servidor de mídia |
 | Jellyseerr | `jellyseerr` | 5055 | UI de pedidos de mídia |
 
-Os volumes de mídia (`./media/{tv,movies,downloads}`) são compartilhados entre Sonarr/Radarr/Jellyfin — é assim que o `poll_and_import` do Magnet Finder entrega os downloads prontos do rdt-client para o import manual do Radarr/Sonarr.
+Sonarr e Radarr montam `./media` inteiro como `/data` (downloads em `/data/downloads`, séries em
+`/data/tv`, filmes em `/data/movies`). Estando no mesmo bind, o import é um rename/hardlink
+instantâneo em vez de uma cópia — e não precisa do dobro do espaço em disco. O rdt-client grava em
+`/data/downloads` (mesmo caminho), por isso não há remote path mapping. O Jellyfin monta só
+`tv`/`movies`. Caminhos configuráveis no `.env`: `SONARR_ROOT`, `RADARR_ROOT`, `ARR_DOWNLOAD_ROOT`.
 
 ## Rodando
 

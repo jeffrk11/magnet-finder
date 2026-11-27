@@ -26,9 +26,11 @@ JF_REFRESH_EVERY_S = 900    # repetir o pedido de scan ao Jellyfin
 JF_GIVE_UP_S = 24 * 3600    # importado mas fora do Jellyfin há mais que isto → falhou
 POLL_S = 30
 
-# o rdt-client grava em /data/downloads; Sonarr/Radarr veem a mesma pasta em /downloads
+# Caminho dos downloads como o rdt-client os reporta e como o Sonarr/Radarr os veem.
+# Com ./media montado como /data nos três são iguais (moves = rename/hardlink);
+# só divergem num layout com binds separados (ex.: ARR_DOWNLOAD_ROOT=/downloads).
 RDT_DOWNLOAD_ROOT = os.getenv("RDT_DOWNLOAD_ROOT", "/data/downloads")
-ARR_DOWNLOAD_ROOT = os.getenv("ARR_DOWNLOAD_ROOT", "/downloads")
+ARR_DOWNLOAD_ROOT = os.getenv("ARR_DOWNLOAD_ROOT", "/data/downloads")
 
 DEFAULT_QUALITY = {"quality": {"id": 1}, "revision": {"version": 1}}
 

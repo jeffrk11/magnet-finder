@@ -44,7 +44,7 @@ class Fake:
             return httpx.Response(200, json=[{"name": f"{TORRENT}/{f}", "size": 500_000_000} for f in self.files]
                                   + [{"name": f"{TORRENT}/www.BRSHARES.com.jpg", "size": 1000}])
         if p == "/api/v3/manualimport":
-            assert q["folder"] == f"/downloads/tv-sonarr/{TORRENT}", q["folder"]
+            assert q["folder"] == f"/data/downloads/tv-sonarr/{TORRENT}", q["folder"]
             visible = [f for f in self.files if f.endswith((".mkv", ".mp4", ".avi"))]
             moved = {f for f in visible if self.moved(f)}
             return httpx.Response(200, json=[{"path": f"{q['folder']}/{f}", "relativePath": f, "size": 1}
