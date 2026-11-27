@@ -7,7 +7,8 @@ Ordem de tentativas:
 3. Formato comum em releases BR, sem SxxEyy:
        "Dexter - 6ª Temporada Completa 720p/7 - Nebrasca.mkv"
    A temporada vem da pasta mais próxima que a indique (ou do nome do torrent)
-   e o episódio do número no início do nome do ficheiro.
+   e o episódio do número no início do nome do ficheiro, ou entre parênteses
+   no fim ("Um.Maluco.No.Pedaco (7).mkv").
 
 Se não houver forma segura de saber, devolve (None, []) — quem chama trata isso
 como "não reconhecido" em vez de adivinhar.
@@ -23,7 +24,11 @@ SEASON_RES = [
     re.compile(r"temporada\s*(\d{1,2})(?!\d)", re.I),               # Temporada 6
     re.compile(r"(?:season|saison)\s*(\d{1,2})(?!\d)", re.I),      # Season 6 / Saison 6
     re.compile(r"(?:^|[\s._\-\[(])S(\d{1,2})(?=$|[\s._\-\])])", re.I),  # Show.S06.720p
+    re.compile(r"(?:^|[\s._\-\[(])Temp\.?\s*(\d{1,2})(?!\d)", re.I),      # Show.Temp01
 ]
+
+# "Nome (7)" / "Nome 1x (7)" — número entre parênteses no fim (anos têm 4 dígitos, não contam)
+TRAILING_EP_RE = re.compile(r"\((\d{1,3})\)\s*$")
 
 # "7 - Nome", "07. Nome", "E07 - Nome", "Ep 7 Nome", "Episódio 7 - Nome"
 LEADING_EP_RE = re.compile(
@@ -76,7 +81,8 @@ def parse_release_path(relative_path: str, torrent_name: str = ""):
     if m:
         return int(m.group(1)), [int(m.group(2))]
 
-    m = LEADING_EP_RE.match(_stem(filename))
+    stem = _stem(filename)
+    m = LEADING_EP_RE.match(stem) or TRAILING_EP_RE.search(stem)
     if not m:
         return None, []
     episode = int(m.group(1))

@@ -44,6 +44,26 @@ class BrTemporadaNames(unittest.TestCase):
         self.assertEqual(parse_release_path("Everybody Hate Chris - Saison 1 VFF/01.avi"), (1, [1]))
 
 
+class ParenthesisEpisode(unittest.TestCase):
+    # Um Maluco no Pedaço, releases Comando e "Todas as Temporadas" reais
+    def test_temp01_torrent_and_trailing_number(self):
+        self.assertEqual(parse_release_path(
+            "Um.Maluco.No.Pedaco (1).mkv", "Um.Maluco.No.Pedaco.Temp01.NF.WEB-WWW.COMANDO4KFILMES.COM 480P"), (1, [1]))
+        self.assertEqual(parse_release_path(
+            "Um.Maluco.No.Pedaco (12).mkv", "Um.Maluco.No.Pedaco.Temp01.NF.WEB-WWW.COMANDO4KFILMES.COM 480P"), (1, [12]))
+
+    def test_folder_and_1x_paren(self):
+        self.assertEqual(parse_release_path(
+            "Um Maluco no pedaço 1ª Temporada/Um maluco no pedaço 1x (1).avi",
+            "Um Maluco no Pedaço - Todas as Temporadas - Dublado Pt-Br"), (1, [1]))
+
+    def test_year_in_parens_is_not_episode(self):
+        self.assertEqual(parse_release_path("Season 1/Filme (1990).mkv"), (None, []))
+
+    def test_temporada_is_not_temp(self):
+        self.assertEqual(parse_release_path("Show Temporada 3/(2).mkv"), (3, [2]))
+
+
 class BrFolderNames(unittest.TestCase):
     def test_dexter_subfolder(self):
         self.assertEqual(
