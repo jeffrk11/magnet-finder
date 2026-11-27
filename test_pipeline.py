@@ -22,6 +22,7 @@ class Fake:
     def __init__(self, files, kind="tv"):
         self.kind = kind
         self.progress = 0.5
+        self.state = None  # None = derivado do progress
         self.files = files                         # relativos à pasta do torrent
         self.has_file = set()                      # episodeIds (tv) ou {"movie"}
         self.jf = set()                            # (s, e) ou {"movie"}
@@ -29,6 +30,8 @@ class Fake:
         self.sent = []
         self.refreshes = 0
         self.cmd_status = "completed"
+        self.deleted = []
+        self.torrent_present = True
 
     def eps(self):
         return [{"id": s * 100 + e, "seasonNumber": s, "episodeNumber": e, "hasFile": s * 100 + e in self.has_file}
@@ -36,9 +39,15 @@ class Fake:
 
     def handler(self, req: httpx.Request):
         p, q = req.url.path, req.url.params
+        if p == "/api/v2/torrents/delete":
+            self.deleted.append(dict(httpx.QueryParams(req.content.decode())))
+            self.torrent_present = False
+            return httpx.Response(200)
         if p == "/api/v2/torrents/info":
+            if not self.torrent_present:
+                return httpx.Response(200, json=[])
             return httpx.Response(200, json=[{"hash": HASH, "name": TORRENT, "progress": self.progress,
-                                              "state": "downloading",
+                                              "state": self.state or ("pausedUP" if self.progress >= 1 else "downloading"),
                                               "content_path": f"/data/downloads/tv-sonarr/{TORRENT}/"}])
         if p == "/api/v2/torrents/files":
             return httpx.Response(200, json=[{"name": f"{TORRENT}/{f}", "size": 500_000_000} for f in self.files]
@@ -134,6 +143,9 @@ class TvFunnel(Base):
         run(p)
         self.assertEqual(r["stage"], "available")
         self.assertEqual(len(fake.sent), 1)
+        # havia ficheiros por reconhecer: o download fica
+        self.assertEqual(r["cleanup"], "kept")
+        self.assertEqual(fake.deleted, [])
 
     def test_promo_and_already_imported_are_not_warnings(self):
         # Big Bang real: 24 eps já importados (fora da pasta) + vídeo promocional pequeno
@@ -155,6 +167,19 @@ class TvFunnel(Base):
         p.add(pl.new_request(HASH, "tv", 14, tvdb_id=79349))
         run(p)
         self.assertEqual(p.db[HASH]["unrecognized"], [])
+
+    def test_waits_for_local_copy_after_real_debrid(self):
+        # visto ao vivo: progress=1 com state=downloading, pasta ainda inexistente
+        fake = Fake(["Season 1/1 - A.mkv"])
+        fake.progress, fake.state = 1, "downloading"
+        p = make(fake)
+        p.add(pl.new_request(HASH, "tv", 14, tvdb_id=79349))
+        run(p, 3)
+        self.assertEqual(p.db[HASH]["stage"], "downloading")
+        self.assertEqual(fake.sent, [])
+        fake.state = "pausedUP"
+        run(p)
+        self.assertEqual(p.db[HASH]["stage"], "importing")
 
     def test_nothing_recognized_fails_loudly(self):
         fake = Fake(["Nome sem numero.mkv", "Outro.mkv"])
@@ -205,6 +230,49 @@ class TvFunnel(Base):
     def test_legacy_state_format(self):
         r = pl._normalize(HASH, {"type": "movie", "id": 7})
         self.assertEqual((r["arr_id"], r["stage"], r["type"]), (7, "downloading", "movie"))
+
+
+class Cleanup(Base):
+    def _done(self, **fake_kw):
+        fake = Fake(["Season 1/1 - A.mkv"])
+        fake.progress = 1
+        fake.jf = {(1, 1)}
+        for k, v in fake_kw.items():
+            setattr(fake, k, v)
+        p = make(fake)
+        p.add(pl.new_request(HASH, "tv", 14, tvdb_id=79349))
+        return fake, p
+
+    def test_cleans_when_everything_recognized(self):
+        fake, p = self._done()
+        run(p, 3)
+        r = p.db[HASH]
+        self.assertEqual((r["stage"], r["cleanup"]), ("available", "done"))
+        self.assertEqual(fake.deleted, [{"hashes": HASH, "deleteFiles": "true"}])
+
+    def test_no_delete_when_arr_already_removed_it(self):
+        fake, p = self._done()
+        run(p)  # ManualImport enviado
+        fake.torrent_present = False  # o Sonarr importa e faz Remove Completed
+        run(p, 2)
+        self.assertEqual(p.db[HASH]["cleanup"], "done")
+        self.assertEqual(fake.deleted, [])
+
+    def test_manual_clean(self):
+        fake = Fake(["Season 1/1 - A.mkv", "solto.mkv"])
+        fake.progress = 1
+        fake.jf = {(1, 1)}
+        p = make(fake)
+        p.add(pl.new_request(HASH, "tv", 14, tvdb_id=79349))
+        run(p, 3)
+        r = p.db[HASH]
+        self.assertEqual(r["cleanup"], "kept")
+
+        async def clean():
+            async with pl.httpx.AsyncClient() as c:
+                return await p.clean(c, r)
+        self.assertTrue(asyncio.run(clean()))
+        self.assertEqual((r["cleanup"], len(fake.deleted)), ("done", 1))
 
 
 class MovieFunnel(Base):

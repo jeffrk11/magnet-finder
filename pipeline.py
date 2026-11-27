@@ -35,6 +35,16 @@ ARR_DOWNLOAD_ROOT = os.getenv("ARR_DOWNLOAD_ROOT", "/data/downloads")
 DEFAULT_QUALITY = {"quality": {"id": 1}, "revision": {"version": 1}}
 
 
+# Estados (formato qBittorrent) em que o rdt-client ainda está a trazer ficheiros para o disco.
+# Atenção: progress=1 só quer dizer que o Real-Debrid acabou; a cópia local vem depois.
+STILL_LOCAL = {"downloading", "metaDL", "allocating", "moving", "checkingResumeData", "missingFiles"}
+
+
+def rdt_finished(t) -> bool:
+    state = t.get("state", "")
+    return t.get("progress", 0) >= 1 and not (state in STILL_LOCAL or state.endswith("DL"))
+
+
 def _basename(path: str) -> str:
     return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
 
@@ -61,6 +71,7 @@ def new_request(hash_, type_, arr_id, tmdb_id=None, tvdb_id=None, title=""):
         "targets": [], "target_se": [], "expected": 0, "imported": 0,
         "jellyfin": None, "imported_at": None, "jf_refresh_at": 0,
         "unrecognized": [], "error": None, "failed_step": None,
+        "cleanup": None,  # None | "done" | "kept" | "error"
     }
 
 
@@ -164,7 +175,7 @@ class Pipeline:
                 return
             self._set(r, progress=round(t.get("progress", 0) * 100, 1), rd_state=t.get("state", ""),
                       torrent_name=t.get("name", ""), content_path=t.get("content_path", ""))
-            if t.get("progress", 0) < 1:
+            if not rdt_finished(t):
                 return
             if not r["arr_id"]:
                 self._fail(r, "baixado, mas sem id no Sonarr/Radarr — importar à mão")
@@ -387,14 +398,47 @@ class Pipeline:
 
     async def check_jellyfin(self, c, r):
         if not self.jf_h:
-            self._set(r, stage="available", jellyfin=None)  # sem chave: o funil acaba no import
+            self._set(r, jellyfin=None)  # sem chave: o funil acaba no import
+            await self._mark_available(c, r)
             return
         n = await self.jellyfin_count(c, r)
         r["jellyfin"] = n
         if n >= r["expected"]:
-            self._set(r, stage="available")
             print(f"Available in Jellyfin: {r['title'] or r['torrent_name']}")
+            await self._mark_available(c, r)
         elif time.time() - (r["imported_at"] or 0) > JF_GIVE_UP_S:
             self._fail(r, f"importado, mas só {n}/{r['expected']} apareceram no Jellyfin em 24h")
         elif time.time() - r["jf_refresh_at"] > JF_REFRESH_EVERY_S:
             await self._jellyfin_refresh(c, r)
+
+    # ---------- limpeza do download ----------
+
+    async def _mark_available(self, c, r):
+        self._set(r, stage="available")
+        if r["unrecognized"]:
+            # ainda há ficheiros por tratar à mão: não apagar o download
+            self._set(r, cleanup="kept")
+            return
+        await self.clean(c, r)
+
+    async def clean(self, c, r):
+        """Apaga torrent + ficheiros no rdt-client. Normalmente o Sonarr/Radarr já o fizeram
+        (Remove Completed); isto é a rede de segurança."""
+        try:
+            info = await self.rdt_torrents(c)
+            if r["hash"] in info:
+                await delete_torrent(c, self.rdt, r["hash"])
+                print(f"Cleaned download {r['torrent_name']}")
+            self._set(r, cleanup="done")
+            return True
+        except httpx.HTTPError as e:
+            print(f"Cleanup error {r['hash']}: {e!r}")
+            self._set(r, cleanup="error")
+            return False
+
+
+async def delete_torrent(c, rdt_url, hash_):
+    # o rdt-client demora a responder a deletes (>5s observado)
+    resp = await c.post(f"{rdt_url}/api/v2/torrents/delete",
+                        data={"hashes": hash_, "deleteFiles": "true"}, timeout=120)
+    resp.raise_for_status()

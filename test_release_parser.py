@@ -21,6 +21,49 @@ class SceneNames(unittest.TestCase):
         self.assertEqual(parse_release_path("Season 9/Show.S02E03.mkv"), (2, [3]))
 
 
+class BrTemporadaNames(unittest.TestCase):
+    # Todo Mundo Odeia o Chris, releases BluDV e G1Filmes reais
+    def test_t01e01(self):
+        self.assertEqual(parse_release_path(
+            "Todo.Mundo.Odeia.o.Chris.T01E01.WEB-DL.720p.Dublado - WWW.TORRRENTDOSFILMES.COM.mkv",
+            "TMOC.S01.WEB-DL.720p.Dublado"), (1, [1]))
+
+    def test_t01_dot_e01(self):
+        self.assertEqual(parse_release_path(
+            "1 Temporada/Todo.Mundo.Odeia.o.Chris.T01.E01.-.Todo.Mundo.Odeia.o.Episódio.Piloto.-.Dublado.avi"),
+            (1, [1]))
+
+    def test_t_multi_episode(self):
+        self.assertEqual(parse_release_path("Show.T02E03E04.mkv"), (2, [3, 4]))
+
+    def test_t_inside_word_is_not_season(self):
+        # "Part1E2"/"Ant01E02" não podem virar temporada
+        self.assertEqual(parse_release_path("Season 3/Ant01E02 - Nome.mkv"), (None, []))
+
+    def test_saison(self):
+        self.assertEqual(parse_release_path("Everybody Hate Chris - Saison 1 VFF/01.avi"), (1, [1]))
+
+
+class ParenthesisEpisode(unittest.TestCase):
+    # Um Maluco no Pedaço, releases Comando e "Todas as Temporadas" reais
+    def test_temp01_torrent_and_trailing_number(self):
+        self.assertEqual(parse_release_path(
+            "Um.Maluco.No.Pedaco (1).mkv", "Um.Maluco.No.Pedaco.Temp01.NF.WEB-WWW.COMANDO4KFILMES.COM 480P"), (1, [1]))
+        self.assertEqual(parse_release_path(
+            "Um.Maluco.No.Pedaco (12).mkv", "Um.Maluco.No.Pedaco.Temp01.NF.WEB-WWW.COMANDO4KFILMES.COM 480P"), (1, [12]))
+
+    def test_folder_and_1x_paren(self):
+        self.assertEqual(parse_release_path(
+            "Um Maluco no pedaço 1ª Temporada/Um maluco no pedaço 1x (1).avi",
+            "Um Maluco no Pedaço - Todas as Temporadas - Dublado Pt-Br"), (1, [1]))
+
+    def test_year_in_parens_is_not_episode(self):
+        self.assertEqual(parse_release_path("Season 1/Filme (1990).mkv"), (None, []))
+
+    def test_temporada_is_not_temp(self):
+        self.assertEqual(parse_release_path("Show Temporada 3/(2).mkv"), (3, [2]))
+
+
 class BrFolderNames(unittest.TestCase):
     def test_dexter_subfolder(self):
         self.assertEqual(

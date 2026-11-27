@@ -40,6 +40,8 @@
   .other { background: #1a1a1a; border-radius: 6px; padding: 10px; margin-bottom: 6px; font-size: 12px; }
   .other .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #bbb; }
   .other .m { color: #666; margin-top: 3px; }
+  .note { margin-top: 10px; font-size: 12px; color: #6c6; }
+  button.mini { padding: 2px 8px; font-size: 11px; margin-left: 8px; }
   .empty { text-align: center; padding: 24px; color: #555; }
   .refresh { font-size: 12px; color: #555; text-align: right; }
   @media (max-width: 520px) { .funnel { flex-direction: column; } .arrow { display: none; } }
@@ -91,7 +93,8 @@ function funnel(r, hasJellyfin) {
   const arr = r.type === 'tv' ? 'Sonarr' : 'Radarr';
   const exp = r.expected || (r.type === 'movie' ? 1 : 0);
 
-  const rd = reached > 0 ? '100%' : `${r.progress}%`;
+  const rd = reached > 0 ? '100%'
+    : r.progress >= 100 ? 'a copiar para o servidor…' : `${r.progress}%`;
   let imp;
   if (reached < 1) imp = '—';
   else if (reached > 1) imp = r.type === 'tv' ? `${r.imported}/${exp} episódios` : 'importado';
@@ -121,21 +124,35 @@ function card(r, hasJellyfin) {
   const actions = r.stage === 'failed'
     ? `<div class="actions"><button class="primary" onclick="act('${r.hash}','retry')">Tentar de novo</button>
        <button onclick="act('${r.hash}','delete')">Remover</button></div>`
-    : r.stage === 'available' ? `<div class="actions"><button onclick="act('${r.hash}','delete')">Remover</button></div>` : '';
+    : r.stage === 'available' ? `<div class="actions">
+        ${r.cleanup !== 'done' ? `<button class="primary" onclick="act('${r.hash}','clean')">Limpar download</button>` : ''}
+        <button onclick="act('${r.hash}','delete')">Remover</button></div>` : '';
+  const cleanNote = r.stage !== 'available' ? ''
+    : r.cleanup === 'done' ? '<div class="note">🧹 download apagado do rdt-client</div>'
+    : r.cleanup === 'kept' ? '<div class="warn">Download mantido até tratares dos ficheiros não reconhecidos.</div>'
+    : r.cleanup === 'error' ? '<div class="error">✗ não consegui apagar o download no rdt-client</div>' : '';
   return `<div class="card ${state}">
     <div class="title">${esc(r.title || r.torrent_name || r.hash)}</div>
     <div class="sub">${esc(r.torrent_name)} · ${ago(r.created)}</div>
     ${funnel(r, hasJellyfin)}
     ${r.error ? `<div class="error">✗ ${esc(r.error)}</div>` : ''}
     ${unrecHtml}
+    ${cleanNote}
     ${actions}
   </div>`;
 }
 
 async function act(hash, what) {
-  if (what === 'delete' && !confirm('Remover este pedido da lista? (não apaga ficheiros)')) return;
-  await fetch(what === 'retry' ? `/api/requests/${hash}/retry` : `/api/requests/${hash}`,
-              {method: what === 'retry' ? 'POST' : 'DELETE'});
+  const routes = {
+    retry: [`/api/requests/${hash}/retry`, 'POST'],
+    clean: [`/api/requests/${hash}/clean`, 'POST', 'Apagar o torrent e a pasta do download? O que já está na biblioteca fica.'],
+    delete: [`/api/requests/${hash}`, 'DELETE', 'Remover este pedido da lista? (não apaga ficheiros)'],
+    torrent: [`/api/torrents/${hash}`, 'DELETE', 'Apagar este torrent e os ficheiros dele no rdt-client?'],
+  };
+  const [url, method, question] = routes[what];
+  if (question && !confirm(question)) return;
+  const r = await fetch(url, {method});
+  if (!r.ok) alert('Falhou: ' + (await r.text()));
   load();
 }
 
@@ -149,7 +166,8 @@ async function load() {
   const othersEl = document.getElementById('others');
   othersEl.innerHTML = data.others.length
     ? data.others.map(t => `<div class="other"><div class="n">${esc(t.name)}</div>
-        <div class="m">${t.progress}% · ${esc(t.state)} ${speed(t.speed)}</div></div>`).join('')
+        <div class="m">${t.progress}% · ${esc(t.state)} ${speed(t.speed)}
+          <button class="mini" onclick="act('${t.hash}','torrent')">Apagar</button></div></div>`).join('')
     : `<div class="empty">${data.rdt_ok ? 'Nenhum.' : '<span style="color:#ff6b81">rdt-client inacessível</span>'}</div>`;
 
   document.getElementById('lastUpdate').textContent = 'Atualizado: ' + new Date().toLocaleTimeString('pt-BR');

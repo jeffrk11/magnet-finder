@@ -7,7 +7,7 @@ import os
 import re
 from pathlib import Path
 
-from pipeline import Pipeline, new_request
+from pipeline import Pipeline, delete_torrent, new_request
 
 # carrega .env se existir
 env_file = Path(__file__).parent / ".env"
@@ -205,6 +205,7 @@ async def get_status():
         for h, t in torrents.items():
             if h not in pipeline.db:
                 others.append({
+                    "hash": h,
                     "name": t.get("name", ""),
                     "progress": round(t.get("progress", 0) * 100, 1),
                     "state": t.get("state", ""),
@@ -220,6 +221,27 @@ async def get_status():
 async def retry_request(hash_: str):
     if not pipeline.retry(hash_.lower()):
         raise HTTPException(status_code=404)
+    return {"ok": True}
+
+
+@app.post("/api/requests/{hash_}/clean")
+async def clean_request(hash_: str):
+    r = pipeline.db.get(hash_.lower())
+    if not r:
+        raise HTTPException(status_code=404)
+    async with httpx.AsyncClient(timeout=30) as client:
+        ok = await pipeline.clean(client, r)
+    pipeline.save()
+    if not ok:
+        raise HTTPException(status_code=502, detail="rdt-client não apagou o torrent")
+    return {"ok": True}
+
+
+@app.delete("/api/torrents/{hash_}")
+async def delete_other_torrent(hash_: str):
+    """Torrents do rdt-client que não são pedidos do magnet-finder (sobras antigas)."""
+    async with httpx.AsyncClient(timeout=30) as client:
+        await delete_torrent(client, RDT_URL, hash_.lower())
     return {"ok": True}
 
 
