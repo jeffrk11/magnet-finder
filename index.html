@@ -35,6 +35,24 @@
   .msg { padding: 12px; border-radius: 8px; text-align: center; margin-top: 12px; display: none; }
   .msg.ok { background: #2ecc71; color: #000; display: block; }
   .msg.err { background: #e94560; color: #fff; display: block; }
+  .ep-btn { width: 100%; background: #2a2a2a; margin-bottom: 12px; font-size: 13px; }
+  .ep-btn:hover { background: #383838; }
+  .section { margin-bottom: 18px; }
+  .section h3 { font-size: 14px; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; }
+  .section h3 span { font-size: 12px; font-weight: normal; color: #888; }
+  .section h3 span.ok { color: #2ecc71; }
+  .section h3 span.bad { color: #e94560; }
+  .section .torrent { padding: 9px 12px; margin-bottom: 6px; }
+  .section .torrent-name, .section .torrent-info { overflow-wrap: anywhere; }
+  .torrent.sel { border-color: #e94560; background: #2b151a; }
+  .torrent.sent { opacity: .55; cursor: default; border-color: #2ecc71; }
+  .covered .torrent:not(.sel):not(.sent) { opacity: .4; }
+  .pickbar { display: none; position: sticky; bottom: -16px; background: #1e1e1e; border-top: 1px solid #333; padding: 12px 0; gap: 8px; align-items: center; }
+  .pickbar.open { display: flex; }
+  .pickbar span { flex: 1; font-size: 13px; color: #aaa; }
+  .pickbar button { padding: 10px 14px; font-size: 13px; }
+  .pickbar button.alt { background: #333; }
+  .pickbar button:disabled { opacity: .4; cursor: default; }
   .loading { text-align: center; padding: 24px; color: #666; }
 </style>
 </head>
@@ -67,6 +85,11 @@
     </div>
     <div id="torrents"></div>
     <div id="msg" class="msg"></div>
+    <div id="pickbar" class="pickbar">
+      <span id="pickCount"></span>
+      <button class="alt" id="pickFirst" onclick="pickFirsts()">1º de cada</button>
+      <button id="pickGo" onclick="downloadPicked()">Baixar</button>
+    </div>
   </div>
 </div>
 
@@ -79,6 +102,16 @@ let showSeasons = [];
 let onlyBR = false;
 let allStreams = [];
 let currentType = 'tv';
+let seasonData = null;       // modo "episódio a episódio"; null nos outros modos
+let picked = new Set();      // infoHashes marcados
+let sent = new Set();        // já enviados nesta abertura
+let sending = false;
+let loadId = 0;              // descarta respostas de uma seleção que já mudou
+
+const BR_RE = /dual|portugu|bludv|comando|legendad/i;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const EP_OPTIONS = '<option value="0">Temporada completa</option><option value="all">Episódio a episódio</option>';
+const pad = n => String(n).padStart(2, '0');
 
 function toggleBR() {
   onlyBR = !onlyBR;
@@ -86,6 +119,11 @@ function toggleBR() {
   btn.style.background = onlyBR ? '#e94560' : '#2ecc71';
   btn.style.color = onlyBR ? '#fff' : '#000';
   btn.textContent = onlyBR ? 'Só BR ✓' : 'Só BR';
+  if (seasonData) {
+    // o que o filtro esconde deixa de estar marcado: nunca baixar algo que não se vê
+    const visible = new Set(visibleSeason().all.map(t => t.infoHash));
+    picked = new Set([...picked].filter(h => visible.has(h)));
+  }
   renderTorrents();
 }
 
@@ -118,6 +156,12 @@ async function openShow(show) {
   document.getElementById('msg').className = 'msg';
   document.getElementById('overlay').classList.add('open');
 
+  seasonData = null;
+  allStreams = [];
+  picked.clear();
+  sent.clear();
+  loadId++;
+  updatePickbar();
   currentTmdbId = show.id;
   currentTitle = show.name || show.title || '';
   const r = await fetch(`/api/show/${show.id}?type=${currentType}`);
@@ -137,7 +181,7 @@ async function openShow(show) {
     seasonSel.style.display = '';
     epSel.style.display = '';
     seasonSel.innerHTML = '<option value="">Temporada...</option>';
-    epSel.innerHTML = '<option value="0">Temporada completa</option>';
+    epSel.innerHTML = EP_OPTIONS;
     showSeasons = data.seasons;
     data.seasons.forEach(s => {
       seasonSel.innerHTML += `<option value="${s.season_number}">Temporada ${s.season_number}</option>`;
@@ -149,7 +193,7 @@ async function openShow(show) {
 function onSeasonChange() {
   const season = document.getElementById('seasonSel').value;
   const epSel = document.getElementById('epSel');
-  epSel.innerHTML = '<option value="0">Temporada completa</option>';
+  epSel.innerHTML = EP_OPTIONS;
   if (!season) return;
   const s = showSeasons.find(x => x.season_number == season);
   if (s) {
@@ -162,54 +206,217 @@ function onSeasonChange() {
 
 async function loadTorrents() {
   if (!imdbId) return;
-  if (currentType === 'tv') {
-    const season = document.getElementById('seasonSel').value;
-    const episode = document.getElementById('epSel').value;
-    if (!season) return;
-    document.getElementById('torrents').innerHTML = '<div class="loading">Buscando torrents...</div>';
-    const r = await fetch(`/api/torrents/${imdbId}/${season}/${episode}`);
-    allStreams = await r.json();
-  } else {
-    document.getElementById('torrents').innerHTML = '<div class="loading">Buscando torrents...</div>';
-    const r = await fetch(`/api/torrents/movie/${imdbId}`);
-    allStreams = await r.json();
+  const season = document.getElementById('seasonSel').value;
+  const episode = document.getElementById('epSel').value;
+  if (currentType === 'tv' && !season) return;
+  const id = ++loadId;
+  const wholeSeason = currentType === 'tv' && episode === 'all';
+  const el = document.getElementById('torrents');
+  seasonData = null;
+  picked.clear();
+  updatePickbar();
+  document.getElementById('msg').className = 'msg';
+  el.innerHTML = `<div class="loading">${wholeSeason ? 'Buscando todos os episódios...' : 'Buscando torrents...'}</div>`;
+
+  let url = `/api/torrents/movie/${imdbId}`;
+  if (wholeSeason) {
+    const count = showSeasons.find(s => s.season_number == season).episode_count;
+    if (!count) { el.innerHTML = '<div class="loading">Temporada ainda sem episódios.</div>'; return; }
+    url = `/api/season/${imdbId}/${season}?episodes=${count}`;
+  } else if (currentType === 'tv') {
+    url = `/api/torrents/${imdbId}/${season}/${episode}`;
   }
+  let data;
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+  } catch (e) {
+    if (id === loadId) el.innerHTML = '<div class="loading">Erro ao buscar torrents.</div>';
+    return;
+  }
+  if (id !== loadId) return;
+  if (wholeSeason) seasonData = { ...data, season };
+  else allStreams = data;
   renderTorrents();
 }
 
+function torrentCard(t, isBR) {
+  const div = document.createElement('div');
+  div.className = 'torrent' + (isBR ? ' br' : '');
+  div.innerHTML = `<div class="torrent-name">${isBR ? '<span class="badge">BR</span>' : ''}${esc(t.name)}</div>
+    <div class="torrent-info">${esc(t.title)}</div>`;
+  return div;
+}
+
 function renderTorrents() {
+  if (seasonData) return renderSeason();
   const el = document.getElementById('torrents');
   let list = allStreams;
-  if (onlyBR) list = list.filter(t => /dual|portugu|bludv|comando|legendad/i.test(t.title || ''));
+  if (onlyBR) list = list.filter(t => BR_RE.test(t.title || ''));
   el.innerHTML = '';
-  if (!list.length) { el.innerHTML = '<div class="loading">Nenhum torrent encontrado.</div>'; return; }
+  if (currentType === 'tv' && document.getElementById('epSel').value === '0' && document.getElementById('seasonSel').value) {
+    const btn = document.createElement('button');
+    btn.className = 'ep-btn';
+    btn.textContent = 'Não achou a temporada completa? Escolher episódio a episódio';
+    btn.onclick = () => { document.getElementById('epSel').value = 'all'; loadTorrents(); };
+    el.appendChild(btn);
+  }
+  if (!list.length) { el.insertAdjacentHTML('beforeend', '<div class="loading">Nenhum torrent encontrado.</div>'); return; }
   list.forEach(t => {
-    const title = t.title || '';
-    const isBR = /dual|portugu|bludv|comando|legendad/i.test(title);
-    const div = document.createElement('div');
-    div.className = 'torrent' + (isBR ? ' br' : '');
-    div.innerHTML = `<div class="torrent-name">${isBR ? '<span class="badge">BR</span>' : ''}${t.name || ''}</div>
-      <div class="torrent-info">${title}</div>`;
+    const div = torrentCard(t, BR_RE.test(t.title || ''));
     div.onclick = () => addDownload(t.infoHash, t.name);
     el.appendChild(div);
   });
 }
 
+// ---------- episódio a episódio ----------
+
+function visibleSeason() {
+  const f = list => onlyBR ? list.filter(t => t.br) : list;
+  const packs = f(seasonData.packs);
+  const episodes = seasonData.episodes.map(e => ({ ...e, torrents: f(e.torrents) }));
+  return { packs, episodes, all: [...packs, ...episodes.flatMap(e => e.torrents)] };
+}
+
+// episódios já garantidos por um pack marcado ou enviado
+function packCovered() {
+  return new Set(seasonData.packs.filter(p => picked.has(p.infoHash) || sent.has(p.infoHash)).flatMap(p => p.episodes));
+}
+
+function renderSeason() {
+  const el = document.getElementById('torrents');
+  const { packs, episodes } = visibleSeason();
+  const covered = packCovered();
+  const total = episodes.length;
+  el.innerHTML = '';
+
+  const section = (title, note, cls, list, group) => {
+    const box = document.createElement('div');
+    box.className = 'section';
+    box.innerHTML = `<h3>${title}<span class="${cls}">${note}</span></h3>`;
+    list.forEach(t => {
+      const div = torrentCard(t, t.br);
+      if (t.episodes) div.querySelector('.torrent-name').append(` — ${t.episodes.length}/${total} episódios`);
+      if (sent.has(t.infoHash)) div.classList.add('sent');
+      else {
+        if (picked.has(t.infoHash)) div.classList.add('sel');
+        div.onclick = () => togglePick(t, group);
+      }
+      box.appendChild(div);
+    });
+    el.appendChild(box);
+    return box;
+  };
+
+  if (packs.length) section('Packs', 'um torrent com vários episódios', '', packs, null);
+  episodes.forEach(e => {
+    const has = set => e.torrents.some(t => set.has(t.infoHash));
+    let note = '', cls = '';
+    if (has(sent)) [note, cls] = ['✓ enviado', 'ok'];
+    else if (has(picked)) [note, cls] = ['✓ marcado', 'ok'];
+    else if (covered.has(e.episode)) [note, cls] = ['✓ no pack', 'ok'];
+    else if (e.failed) [note, cls] = ['erro na busca', 'bad'];
+    else if (!e.torrents.length) note = onlyBR ? 'nenhum BR' : 'nenhum torrent';
+    const box = section(`Episódio ${e.episode}`, note, cls, e.torrents, e.torrents);
+    if (covered.has(e.episode)) box.classList.add('covered');
+  });
+  updatePickbar();
+}
+
+function togglePick(t, group) {
+  if (sending) return;
+  const was = picked.has(t.infoHash);
+  if (group) group.forEach(o => picked.delete(o.infoHash));  // um por episódio
+  if (was) picked.delete(t.infoHash); else picked.add(t.infoHash);
+  if (!was && t.episodes) {
+    // o pack já traz estes episódios: desmarca os avulsos
+    seasonData.episodes.filter(e => t.episodes.includes(e.episode))
+      .forEach(e => e.torrents.forEach(o => picked.delete(o.infoHash)));
+  }
+  renderSeason();
+}
+
+function pickFirsts() {
+  const covered = packCovered();
+  visibleSeason().episodes.forEach(e => {
+    if (!e.torrents.length || covered.has(e.episode)) return;
+    if (e.torrents.some(t => picked.has(t.infoHash) || sent.has(t.infoHash))) return;
+    picked.add(e.torrents[0].infoHash);
+  });
+  renderSeason();
+}
+
+function updatePickbar() {
+  document.getElementById('pickbar').classList.toggle('open', !!seasonData);
+  if (!seasonData) return;
+  const covered = packCovered();
+  const done = seasonData.episodes.filter(e => covered.has(e.episode)
+    || e.torrents.some(t => picked.has(t.infoHash) || sent.has(t.infoHash))).length;
+  document.getElementById('pickCount').style.color = '';
+  document.getElementById('pickCount').textContent = `${done}/${seasonData.episodes.length} episódios`;
+  const go = document.getElementById('pickGo');
+  go.textContent = picked.size ? `Baixar ${picked.size}` : 'Baixar';
+  go.disabled = sending || !picked.size;
+  document.getElementById('pickFirst').disabled = sending;
+}
+
+async function downloadPicked() {
+  if (sending || !picked.size) return;
+  const data = seasonData, s = `S${pad(data.season)}`;
+  const jobs = [
+    ...data.packs.map(t => ({ t, title: `${currentTitle} ${s}` })),
+    ...data.episodes.flatMap(e => e.torrents.map(t => ({ t, title: `${currentTitle} ${s}E${pad(e.episode)}` }))),
+  ].filter(j => picked.has(j.t.infoHash));
+  const ids = { tmdbId: currentTmdbId, tvdbId: currentTvdbId };
+  const id = loadId;
+  let ok = 0;
+  sending = true;
+  updatePickbar();
+  // um de cada vez: o primeiro pode ter de criar a série no Sonarr
+  for (const [i, j] of jobs.entries()) {
+    if (id === loadId) document.getElementById('pickCount').textContent = `Enviando ${i + 1}/${jobs.length}...`;
+    if (await postDownload('/api/download', { infoHash: j.t.infoHash, ...ids, title: j.title })) {
+      ok++;
+      // se entretanto abriu outra série/temporada, os envios continuam mas a tela já não é esta
+      if (id === loadId) { picked.delete(j.t.infoHash); sent.add(j.t.infoHash); }
+    }
+  }
+  sending = false;
+  if (id !== loadId) return updatePickbar();
+  renderSeason();
+  const failed = jobs.length - ok;
+  // na barra fixa, porque o fim da lista fica fora do ecrã
+  const count = document.getElementById('pickCount');
+  count.style.color = failed ? '#e94560' : '#2ecc71';
+  count.innerHTML = (failed ? `✗ ${failed} com erro (ainda marcados), ${ok} enviados.` : `✓ ${ok} ${ok === 1 ? 'enviado' : 'enviados'}!`)
+    + ' <a href="/status" style="color:inherit">Ver status</a>';
+}
+
+async function postDownload(endpoint, body) {
+  try {
+    const r = await fetch(endpoint, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)
+    });
+    return r.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function addDownload(hash, name) {
   if (!confirm('Baixar: ' + name + '?')) return;
   const endpoint = currentType === 'movie' ? '/api/download/movie' : '/api/download';
-  const r = await fetch(endpoint, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      infoHash: hash,
-      tmdbId: currentTmdbId,
-      tvdbId: currentType === 'tv' ? currentTvdbId : null,
-      title: currentTitle
-    })
+  const ok = await postDownload(endpoint, {
+    infoHash: hash,
+    tmdbId: currentTmdbId,
+    tvdbId: currentType === 'tv' ? currentTvdbId : null,
+    title: currentTitle
   });
   const msg = document.getElementById('msg');
-  if (r.ok) {
+  if (ok) {
     msg.innerHTML = '✓ Download adicionado! Acompanhe em <a href="/status" style="color:inherit">Status</a>.';
     msg.className = 'msg ok';
   } else {

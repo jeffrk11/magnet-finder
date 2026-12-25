@@ -1,13 +1,16 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 import httpx
 import asyncio
+import json
 import os
 import re
+import urllib.request
 from pathlib import Path
 
 from pipeline import Pipeline, delete_torrent, new_request
+from season_view import build_season
 
 # carrega .env se existir
 env_file = Path(__file__).parent / ".env"
@@ -48,6 +51,31 @@ def fill_info_hash(streams):
             if m:
                 s["infoHash"] = m.group(1)
     return streams
+
+
+BR_WORDS = [p.strip().lower() for p in BR_PROVIDERS.split(",") if p.strip()]
+BR_KEYWORDS = BR_WORDS + ["dual", "portugu", "legendad"]
+
+
+def fetch_streams(path):
+    """Streams do Torrentio. Bloqueante: chamar com asyncio.to_thread."""
+    url = f"https://torrentio.strem.fun/{TORRENTIO_CONFIG}/stream/{path}.json"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return fill_info_hash(json.loads(r.read()).get("streams", []))
+
+
+async def br_first(path):
+    try:
+        streams = await asyncio.to_thread(fetch_streams, path)
+    except Exception as e:
+        print(f"Torrentio error ({path}): {e!r}")
+        return []
+
+    def is_br(s):
+        text = (s.get("title", "") + s.get("name", "")).lower()
+        return any(kw in text for kw in BR_KEYWORDS)
+    return sorted(streams, key=lambda s: 0 if is_br(s) else 1)
 
 
 class DownloadRequest(BaseModel):
@@ -116,21 +144,7 @@ async def get_show(tmdb_id: int, type: str = "tv"):
 
 @app.get("/api/torrents/movie/{imdb_id}")
 async def get_movie_torrents(imdb_id: str):
-    import urllib.request
-    import json as jsonlib
-    url = f"https://torrentio.strem.fun/{TORRENTIO_CONFIG}/stream/movie/{imdb_id}.json"
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            streams = fill_info_hash(jsonlib.loads(r.read()).get("streams", []))
-            br_keywords = BR_PROVIDERS.split(",") + ["dual", "portugu", "legendad"]
-            def is_br(s):
-                text = (s.get("title", "") + s.get("name", "")).lower()
-                return any(kw in text for kw in br_keywords)
-            return sorted(streams, key=lambda s: 0 if is_br(s) else 1)
-    except Exception as e:
-        print(f"DEBUG error: {e}")
-        return []
+    return await br_first(f"movie/{imdb_id}")
 
 
 @app.post("/api/download/movie")
@@ -173,22 +187,28 @@ async def download_movie(body: DownloadRequest):
 
 @app.get("/api/torrents/{imdb_id}/{season}/{episode}")
 async def get_torrents(imdb_id: str, season: int, episode: int):
-    import urllib.request
-    import json as jsonlib
-    ep = episode if episode > 0 else 1
-    url = f"https://torrentio.strem.fun/{TORRENTIO_CONFIG}/stream/series/{imdb_id}:{season}:{ep}.json"
-    br_keywords = BR_PROVIDERS.split(",") + ["dual", "portugu", "legendad"]
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            streams = fill_info_hash(jsonlib.loads(r.read()).get("streams", []))
-            def is_br(s):
-                text = (s.get("title", "") + s.get("name", "")).lower()
-                return any(kw in text for kw in br_keywords)
-            return sorted(streams, key=lambda s: 0 if is_br(s) else 1)
-    except Exception as e:
-        print(f"DEBUG error: {e}")
-        return []
+    return await br_first(f"series/{imdb_id}:{season}:{max(episode, 1)}")
+
+
+@app.get("/api/season/{imdb_id}/{season}")
+async def get_season_torrents(imdb_id: str, season: int, episodes: int = Query(ge=1, le=300)):
+    """Os melhores torrents de cada episódio da temporada, mais os packs que cobrem vários."""
+    limit = asyncio.Semaphore(5)  # não martelar o Torrentio
+
+    async def one(ep):
+        path = f"series/{imdb_id}:{season}:{ep}"
+        async with limit:
+            for attempt in range(2):
+                try:
+                    return ep, await asyncio.to_thread(fetch_streams, path)
+                except Exception as e:
+                    print(f"Torrentio error ({path}): {e!r}")
+                    if attempt == 0:
+                        await asyncio.sleep(1)
+        return ep, None
+
+    found = dict(await asyncio.gather(*(one(ep) for ep in range(1, episodes + 1))))
+    return build_season(found, BR_KEYWORDS, BR_WORDS)
 
 
 @app.get("/status", response_class=HTMLResponse)
