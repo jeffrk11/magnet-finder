@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import re
+import time
 import urllib.request
 from pathlib import Path
 
@@ -57,8 +58,27 @@ BR_WORDS = [p.strip().lower() for p in BR_PROVIDERS.split(",") if p.strip()]
 BR_KEYWORDS = BR_WORDS + ["dual", "portugu", "legendad"]
 
 
+# O Torrentio limita pedidos (429) e uma temporada são dezenas: guardar por uns minutos evita
+# repetir tudo ao voltar a uma temporada, e tentar de novo só busca os episódios que falharam.
+CACHE_S = 600
+CACHE_MAX = 100
+stream_cache = {}  # path → (quando, streams)
+
+
+async def get_streams(path):
+    hit = stream_cache.get(path)
+    if hit and time.monotonic() - hit[0] < CACHE_S:
+        return hit[1]
+    streams = await asyncio.to_thread(fetch_streams, path)
+    stream_cache.pop(path, None)
+    stream_cache[path] = (time.monotonic(), streams)
+    while len(stream_cache) > CACHE_MAX:
+        del stream_cache[next(iter(stream_cache))]
+    return streams
+
+
 def fetch_streams(path):
-    """Streams do Torrentio. Bloqueante: chamar com asyncio.to_thread."""
+    """Streams do Torrentio. Bloqueante: usar get_streams."""
     url = f"https://torrentio.strem.fun/{TORRENTIO_CONFIG}/stream/{path}.json"
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=30) as r:
@@ -67,7 +87,7 @@ def fetch_streams(path):
 
 async def br_first(path):
     try:
-        streams = await asyncio.to_thread(fetch_streams, path)
+        streams = await get_streams(path)
     except Exception as e:
         print(f"Torrentio error ({path}): {e!r}")
         return []
@@ -198,13 +218,13 @@ async def get_season_torrents(imdb_id: str, season: int, episodes: int = Query(g
     async def one(ep):
         path = f"series/{imdb_id}:{season}:{ep}"
         async with limit:
-            for attempt in range(2):
+            for wait in (2, 5, None):
                 try:
-                    return ep, await asyncio.to_thread(fetch_streams, path)
+                    return ep, await get_streams(path)
                 except Exception as e:
                     print(f"Torrentio error ({path}): {e!r}")
-                    if attempt == 0:
-                        await asyncio.sleep(1)
+                    if wait:
+                        await asyncio.sleep(wait)
         return ep, None
 
     found = dict(await asyncio.gather(*(one(ep) for ep in range(1, episodes + 1))))

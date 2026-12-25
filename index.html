@@ -53,6 +53,27 @@
   .pickbar button { padding: 10px 14px; font-size: 13px; }
   .pickbar button.alt { background: #333; }
   .pickbar button:disabled { opacity: .4; cursor: default; }
+  .compact { display: none; }
+  /* PC: episódios lado a lado, cada torrent em 2 linhas. No celular fica a lista com scroll. */
+  @media (min-width: 900px) {
+    .panel.wide { max-width: 1900px; padding: 14px 18px; }
+    .wide .panel-header { margin-bottom: 8px; }
+    .wide .selects { max-width: 560px; margin-bottom: 10px; }
+    .wide .selects select { padding: 8px 10px; }
+    .wide #torrents.season { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px 14px; }
+    .season .section { margin: 0; min-width: 0; }
+    .season .section h3 { font-size: 13px; margin-bottom: 4px; }
+    .season .packs { grid-column: 1 / -1; }
+    .season .packs .items { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+    .season .torrent { padding: 3px 8px; margin-bottom: 3px; border-width: 1px; border-radius: 6px; }
+    .season .torrent.br { border-left-width: 3px; }
+    .season .torrent-name, .season .torrent-info { display: none; }
+    .season .compact { display: block; font-size: 12px; line-height: 1.35; }
+    .season .compact div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .season .compact .meta { font-size: 11px; color: #999; }
+    .season .compact b { color: #f0a830; }
+    .wide .pickbar { padding: 8px 0; }
+  }
   .loading { text-align: center; padding: 24px; color: #666; }
 </style>
 </head>
@@ -157,6 +178,8 @@ async function openShow(show) {
   document.getElementById('overlay').classList.add('open');
 
   seasonData = null;
+  document.querySelector('.panel').classList.remove('wide');
+  document.getElementById('torrents').classList.remove('season');
   allStreams = [];
   picked.clear();
   sent.clear();
@@ -212,6 +235,8 @@ async function loadTorrents() {
   const id = ++loadId;
   const wholeSeason = currentType === 'tv' && episode === 'all';
   const el = document.getElementById('torrents');
+  document.querySelector('.panel').classList.toggle('wide', wholeSeason);
+  el.classList.remove('season');
   seasonData = null;
   picked.clear();
   updatePickbar();
@@ -249,7 +274,20 @@ function torrentCard(t, isBR) {
   return div;
 }
 
+// versão curta para o PC: qualidade + nome / tamanho, seeds e idiomas (o texto inteiro fica no tooltip)
+function addCompact(div, t, extra) {
+  const lines = (t.title || '').split('\n');
+  const at = lines.findIndex(l => l.includes('👤') || l.includes('💾'));
+  const meta = at < 0 ? '' : lines.slice(at).join(' ');
+  const quality = (t.name || '').replace('Torrentio', '').replace(/\s+/g, ' ').trim();
+  div.title = `${t.name || ''}\n${t.title || ''}`;
+  div.insertAdjacentHTML('beforeend', `<div class="compact">
+    <div>${t.br ? '<span class="badge">BR</span>' : ''}<b>${esc(quality)}</b> ${esc(lines[0])}</div>
+    <div class="meta">${extra ? `<b>${extra}</b> ` : ''}${esc(meta)}</div></div>`);
+}
+
 function renderTorrents() {
+  document.getElementById('torrents').classList.toggle('season', !!seasonData);
   if (seasonData) return renderSeason();
   const el = document.getElementById('torrents');
   let list = allStreams;
@@ -294,22 +332,23 @@ function renderSeason() {
   const section = (title, note, cls, list, group) => {
     const box = document.createElement('div');
     box.className = 'section';
-    box.innerHTML = `<h3>${title}<span class="${cls}">${note}</span></h3>`;
+    box.innerHTML = `<h3>${title}<span class="${cls}">${note}</span></h3><div class="items"></div>`;
     list.forEach(t => {
       const div = torrentCard(t, t.br);
+      addCompact(div, t, t.episodes ? `${t.episodes.length}/${total} eps` : '');
       if (t.episodes) div.querySelector('.torrent-name').append(` — ${t.episodes.length}/${total} episódios`);
       if (sent.has(t.infoHash)) div.classList.add('sent');
       else {
         if (picked.has(t.infoHash)) div.classList.add('sel');
         div.onclick = () => togglePick(t, group);
       }
-      box.appendChild(div);
+      box.lastChild.appendChild(div);
     });
     el.appendChild(box);
     return box;
   };
 
-  if (packs.length) section('Packs', 'um torrent com vários episódios', '', packs, null);
+  if (packs.length) section('Packs', 'um torrent com vários episódios', '', packs, null).classList.add('packs');
   episodes.forEach(e => {
     const has = set => e.torrents.some(t => set.has(t.infoHash));
     let note = '', cls = '';
