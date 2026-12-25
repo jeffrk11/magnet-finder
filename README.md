@@ -1,6 +1,6 @@
-# Magnet Finder + Stremito Stack
+# Magnet Finder
 
-App de busca de filmes/séries (TMDB + Torrentio) que envia magnets para o Real-Debrid e importa os downloads concluídos direto no Radarr/Sonarr. Este repositório também versiona o `docker-compose.yml` da stack **stremito**, onde o Magnet Finder roda junto com o resto da automação de mídia.
+App de busca de filmes/séries (TMDB + Torrentio) que envia magnets para o Real-Debrid e importa os downloads concluídos direto no Radarr/Sonarr. Fala com a stack **stremito** (Sonarr, Radarr, rdt-client, Jellyfin), que vive no repo `server-infra`.
 
 ## Fluxo
 
@@ -32,19 +32,7 @@ O filtro de releases prioriza torrents BR/dual/legendado (`BR_PROVIDERS`) antes 
 Os pedidos ficam em `data/requests.json` (sobrevivem a reinícios). Disponíveis somem da lista
 após 7 dias; falhados ficam até "Tentar de novo" ou "Remover".
 
-## Serviços da stack (`docker-compose.yml`)
-
-| Serviço | Container | Porta | Papel |
-|---|---|---|---|
-| Magnet Finder | `magnet-finder` | 8888 | App deste repo — busca e dispara downloads |
-| rdt-client | `rdt-client` | 6500 | Cliente Real-Debrid, baixa os magnets |
-| Sonarr | `sonarr` | 8989 | Gestão de séries |
-| Radarr | `radarr` | 7878 | Gestão de filmes |
-| Prowlarr | `prowlarr` | 9696 | Gestor de indexers (não usado diretamente pelo Magnet Finder, que consulta o Torrentio) |
-| Flaresolverr | `flaresolverr` | 8191 | Bypass de Cloudflare para indexers |
-| Torrent Indexer | `torrent-indexer` (+ `torrent-indexer-redis`) | 7006 | Indexer extra próprio |
-| Jellyfin | `jellyfin` | 8096 | Servidor de mídia |
-| Jellyseerr | `jellyseerr` | 5055 | UI de pedidos de mídia |
+## Pastas de mídia
 
 Sonarr e Radarr montam `./media` inteiro como `/data` (downloads em `/data/downloads`, séries em
 `/data/tv`, filmes em `/data/movies`). Estando no mesmo bind, o import é um rename/hardlink
@@ -54,30 +42,23 @@ instantâneo em vez de uma cópia — e não precisa do dobro do espaço em disc
 
 ## Rodando
 
-### Stack completa (`docker-compose.yml`)
+### Produção
 
-Requer um `.env` na raiz com:
+Abrir uma issue em [jeffrk11/deploy](https://github.com/jeffrk11/deploy/issues/new?template=deploy.yml)
+com **magnet-finder** marcado e ambiente PROD. Sai sempre da `main` do GitHub, por isso o push vem antes.
 
-```
-PUID=1000
-PGID=1000
-TZ=Europe/Lisbon
-```
+As chaves são secrets desse repo (`MAGNET_FINDER__TMDB_TOKEN`, `__TORBOX_TOKEN`, `__SONARR_KEY`,
+`__RADARR_KEY`, `__JELLYFIN_KEY`); o resto da configuração está no `docker-compose.yml`. A stack
+stremito tem de estar de pé, porque o app entra na rede `stremito_default`. Só há PROD: um DEV
+acompanharia e importaria os mesmos downloads.
 
-```bash
-docker compose up -d
-```
-
-### Só o Magnet Finder
+### Local
 
 Copie `.env.example` para `.env` e preencha as chaves (o `.env` não é versionado):
 
 ```bash
-cp .env.example .env
-```
-
-```bash
-docker compose up -d --build magnet-finder
+pip install fastapi uvicorn httpx
+uvicorn app:app --port 8888
 ```
 
 ## Endpoints principais
