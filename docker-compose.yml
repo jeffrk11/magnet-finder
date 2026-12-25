@@ -1,106 +1,29 @@
+# Deploy pelo repo jeffrk11/deploy (issue): lá ficam os secrets, com o prefixo MAGNET_FINDER__.
+# O resto da stack (Sonarr, Radarr, rdt-client, Jellyfin…) está no server-infra, em docker/stremito.
 services:
-  rdt-client:
-    image: rogerfar/rdtclient
-    container_name: rdt-client
+  app:
+    image: ${IMAGE_NAME}
+    container_name: ${IMAGE_NAME}
+    restart: unless-stopped
     ports:
-      - "6500:6500"
+      - "${HTTP_PORT}:8888"
+    networks:
+      - stremito_default
+    environment:
+      - TMDB_TOKEN=${TMDB_TOKEN}
+      - TORBOX_TOKEN=${TORBOX_TOKEN}
+      - SONARR_KEY=${SONARR_KEY}
+      - RADARR_KEY=${RADARR_KEY}
+      - JELLYFIN_KEY=${JELLYFIN_KEY}
+      - RDT_URL=http://rdt-client:6500
+      - SONARR_URL=http://sonarr:8989
+      - RADARR_URL=http://radarr:7878
+      - JELLYFIN_URL=http://jellyfin:8096
+      - BR_PROVIDERS=comando,bludv
     volumes:
-      - ./config/rdtclient:/data/db
-      - ./media/downloads:/data/downloads
-    environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
-      - TZ=${TZ}
-    restart: unless-stopped
-  prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest
-    container_name: prowlarr
-    ports:
-      - "9696:9696"
-    volumes:
-      - ./config/prowlarr:/config
-    environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
-      - TZ=${TZ}
-    restart: unless-stopped
-  sonarr:
-    image: lscr.io/linuxserver/sonarr:latest
-    container_name: sonarr
-    ports:
-      - "8989:8989"
-    volumes:
-      - ./config/sonarr:/config
-      - ./media:/data
-    environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
-      - TZ=${TZ}
-    restart: unless-stopped
-  flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest
-    container_name: flaresolverr
-    ports:
-      - "8191:8191"
-    environment:
-      - LOG_LEVEL=info
-      - TZ=${TZ}
-    restart: unless-stopped
-  
-  torrent-indexer-redis:
-    image: redis:alpine
-    container_name: torrent-indexer-redis
-    restart: unless-stopped
+      # fila de pedidos; caminho absoluto porque a pasta de build é descartada
+      - /home/jeff/server-infra/docker/stremito/magnet-finder/data:/app/data
 
-  torrent-indexer:
-    image: felipemarinho97/torrent-indexer:latest
-    container_name: torrent-indexer
-    ports:
-      - "7006:7006"
-    environment:
-      - REDIS_HOST=torrent-indexer-redis
-      - FLARESOLVERR_ADDRESS=http://flaresolverr:8191
-    depends_on:
-      - torrent-indexer-redis
-    restart: unless-stopped
-  
-  
-  jellyfin:
-    image: lscr.io/linuxserver/jellyfin:latest
-    container_name: jellyfin  
-    ports:
-      - "8096:8096"
-    volumes:
-      - ./config/jellyfin:/config
-      - ./media/tv:/data/tv
-      - ./media/movies:/data/movies
-    environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
-      - TZ=${TZ}
-    restart: unless-stopped
-  radarr:
-    image: lscr.io/linuxserver/radarr:latest
-    container_name: radarr
-    ports:
-      - "7878:7878"
-    volumes:
-      - ./config/radarr:/config
-      - ./media:/data
-    environment:
-      - PUID=${PUID}
-      - PGID=${PGID}
-      - TZ=${TZ}
-    restart: unless-stopped
-
-
-  magnet-finder:
-    build: ./magnet-finder
-    container_name: magnet-finder
-    ports:
-      - "8888:8888"
-    env_file:
-      - ./magnet-finder/.env
-    volumes:
-      - ./magnet-finder/data:/app/data
-    restart: unless-stopped
+networks:
+  stremito_default:
+    external: true
