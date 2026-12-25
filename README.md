@@ -88,6 +88,7 @@ docker compose up -d --build magnet-finder
 - `GET /api/show/{tmdb_id}` — detalhes de um título
 - `GET /api/torrents/movie/{imdb_id}` — streams de filme via Torrentio
 - `GET /api/torrents/{imdb_id}/{season}/{episode}` — streams de episódio
+- `GET /api/season/{imdb_id}/{season}?episodes=N` — "Episódio a episódio": os 5 melhores de cada episódio (BR primeiro) e, à parte, os packs que cobrem vários
 - `POST /api/download/movie` / `POST /api/download` — envia magnet ao rdt-client e agenda o import
 - `GET /api/status` — pedidos com a etapa do funil + outros torrents do rdt-client
 - `POST /api/requests/{hash}/retry` / `DELETE /api/requests/{hash}` — repetir ou tirar um pedido da lista
@@ -95,5 +96,5 @@ docker compose up -d --build magnet-finder
 ## Testes
 
 ```bash
-python -m unittest test_release_parser test_pipeline
+python -m unittest test_release_parser test_pipeline test_season_view
 ```
