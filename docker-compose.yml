@@ -1,5 +1,5 @@
 # Deploy pelo repo jeffrk11/deploy (issue): lá ficam os secrets, com o prefixo MAGNET_FINDER__.
-# O resto da stack (Sonarr, Radarr, rdt-client, Jellyfin…) está no server-infra, em docker/stremito.
+# O resto da stack (Sonarr, Radarr, rdt-client, Jellyfin…) está no server-infra, em stacks/stremito.
 services:
   app:
     image: ${IMAGE_NAME}
@@ -22,7 +22,7 @@ services:
       - BR_PROVIDERS=comando,bludv
     volumes:
       # fila de pedidos; caminho absoluto porque a pasta de build é descartada
-      - /home/jeff/server-infra/docker/stremito/magnet-finder/data:/app/data
+      - /srv/data/magnet-finder:/app/data
 
 networks:
   stremito_default:
