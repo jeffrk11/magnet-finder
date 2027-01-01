@@ -158,6 +158,51 @@ class Library:
             disk = {"free": d["freeSpace"], "total": d["totalSpace"]}
         return {"items": items, "disk": disk, "errors": errors}
 
+    async def _call(self, c, method, kind, path, **kw):
+        url, h = self.arr[kind]
+        r = await c.request(method, f"{url}/api/v3/{path}", headers=h, **kw)
+        r.raise_for_status()
+        return r
+
+    async def delete(self, kind, id_):
+        """Tira o título do Radarr/Sonarr e apaga os ficheiros. Definitivo (a reciclagem está desligada).
+        Num título sem ficheiros só sai da lista: se houver algo na pasta que o Radarr/Sonarr não
+        reconheceu, fica lá em vez de desaparecer sem ninguém saber."""
+        what = "movie" if kind == "movie" else "series"
+        async with httpx.AsyncClient(timeout=60) as c:
+            item = await self._arr(c, kind, f"{what}/{id_}")
+            has = item.get("hasFile") if kind == "movie" else (item.get("statistics") or {}).get("episodeFileCount")
+            await self._call(c, "DELETE", kind, f"{what}/{id_}", params={"deleteFiles": "true" if has else "false"})
+            print(f"Deleted {kind} {item.get('title')} (files: {bool(has)})")
+            await self._refresh_jellyfin(c)
+
+    async def delete_season(self, id_, season):
+        """Apaga os ficheiros de uma temporada; a série continua na lista. Devolve quantos apagou."""
+        async with httpx.AsyncClient(timeout=60) as c:
+            files = await self._arr(c, "tv", "episodefile", seriesId=id_)
+            ids = [f["id"] for f in files if f.get("seasonNumber") == season]
+            if not ids:
+                return 0
+            # primeiro deixa de vigiar a temporada, senão o Sonarr podia voltar a descarregá-la
+            series = await self._arr(c, "tv", f"series/{id_}")
+            for s in series["seasons"]:
+                if s["seasonNumber"] == season:
+                    s["monitored"] = False
+            await self._call(c, "PUT", "tv", f"series/{id_}", json=series)
+            await self._call(c, "DELETE", "tv", "episodefile/bulk", json={"episodeFileIds": ids})
+            print(f"Deleted {series.get('title')} season {season}: {len(ids)} files")
+            await self._refresh_jellyfin(c)
+        return len(ids)
+
+    async def _refresh_jellyfin(self, c):
+        """Para o título sair do Jellyfin. Se falhar, sai no próximo scan: o apagar já está feito."""
+        if not self.jf_h:
+            return
+        try:
+            await c.post(f"{self.jf}/Library/Refresh", headers=self.jf_h)
+        except httpx.HTTPError as e:
+            print(f"Jellyfin refresh error: {e!r}")
+
     async def poster(self, kind, id_):
         """Capa já reduzida que o Radarr/Sonarr guardam; None se não houver."""
         url, h = self.arr[kind]

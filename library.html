@@ -60,7 +60,13 @@
   th, td { padding: 7px 6px; border-bottom: 1px solid #2c2c2c; }
   th:last-child, td:last-child { text-align: right; }
   tr.none td { color: #777; }
-  @media (max-width: 520px) { .grid { grid-template-columns: repeat(3, 1fr); gap: 12px 8px; } .tag { font-size: 10px; } .big b { font-size: 24px; } }
+  button.danger { background: #3a1820; border-color: #6b2636; color: #ff8fa0; }
+  button.kill { background: #e5484d; border-color: #e5484d; color: #fff; font-weight: bold; }
+  button.mini { padding: 4px 9px; font-size: 12px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .confirm p { font-size: 14px; color: #ccc; margin-top: 10px; line-height: 1.45; }
+  .confirm .err { color: #ff8fa0; }
+  @media (max-width: 520px) { dialog .q { display: none; } dialog { padding: 14px; } th, td { padding: 7px 4px; } .grid { grid-template-columns: repeat(3, 1fr); gap: 12px 8px; } .tag { font-size: 10px; } .big b { font-size: 24px; } }
 </style>
 </head>
 <body>
@@ -147,7 +153,9 @@ function summary() {
     ? `<div class="warn">Sem resposta de: ${data.errors.map(esc).join(', ')}. A lista pode estar incompleta.</div>` : '';
 }
 
+let current = null;
 function openDetail(i) {
+  current = i;
   const lines = [[i.original, i.year].filter(Boolean).join(' · ')];
   if (i.has_file) lines.push([gb(i.size), i.quality, (i.languages || []).join(', ')].filter(Boolean).join(' · '));
   else lines.push('Sem ficheiro no servidor');
@@ -157,12 +165,45 @@ function openDetail(i) {
   const link = i.jellyfin_id
     ? `<a class="btn" target="_blank" rel="noopener" href="http://${location.hostname}:8096/web/#/details?id=${i.jellyfin_id}">Ver no Jellyfin</a>` : '';
   const seasons = (i.seasons || []).map(s => `<tr class="${s.have ? '' : 'none'}"><td>${s.season ? 'Temporada ' + s.season : 'Especiais'}</td>
-    <td>${s.have}/${s.total}</td><td>${s.have && s.watched !== null ? s.watched : '–'}</td><td>${esc(s.quality) || '–'}</td><td>${s.have ? gb(s.size) : '–'}</td></tr>`).join('');
+    <td>${s.have}/${s.total}</td><td>${s.have && s.watched !== null ? s.watched : '–'}</td><td class="q">${esc(s.quality) || '–'}</td><td>${s.have ? gb(s.size) : '–'}</td>
+    <td>${s.have ? `<button class="mini danger" data-del="${s.season}">Apagar</button>` : ''}</td></tr>`).join('');
   $('detail').innerHTML = `<div class="head"><div class="cover">${cover(i)}</div><div class="info"><h2>${esc(i.title)}</h2>
     ${lines.filter(Boolean).map(l => `<p>${esc(l)}</p>`).join('')}
-    <div class="actions">${link}<button data-close>Fechar</button></div></div></div>
-    ${seasons ? `<table><tr><th>Temporada</th><th>Episódios</th><th>Vistos</th><th>Qualidade</th><th>Tamanho</th></tr>${seasons}</table>` : ''}`;
-  $('detail').showModal();
+    <div class="actions">${link}${i.has_file ? '' : `<a class="btn" target="_blank" rel="noopener" href="/?type=${i.kind}&q=${encodeURIComponent(i.original || i.title)}">Procurar versão</a>`}
+      <button class="danger" data-del="all">${i.has_file ? 'Apagar ' + (i.kind === 'tv' ? 'série' : 'filme') : 'Tirar da lista'}</button><button data-close>Fechar</button></div></div></div>
+    ${seasons ? `<table><tr><th>Temporada</th><th>Episódios</th><th>Vistos</th><th class="q">Qualidade</th><th>Tamanho</th><th></th></tr>${seasons}</table>` : ''}`;
+  if (!$('detail').open) $('detail').showModal();
+}
+
+// confirmação dentro do mesmo diálogo: diz o que sai, quanto liberta e o que ainda não foi visto
+function askDelete(i, which) {
+  const s = which === 'all' ? null : i.seasons.find(x => x.season === +which);
+  const what = s ? `${i.title}, ${s.season ? 'temporada ' + s.season : 'especiais'}` : i.title;
+  const have = s ? s.have : i.have, seen = s ? s.watched : i.watched_episodes;
+  const unseen = i.kind === 'tv' && seen !== null ? have - seen : 0;
+  const lines = i.has_file
+    ? [`Liberta <b>${gb(s ? s.size : i.size)}</b>${i.kind === 'tv' ? ` (${have} episódio${have === 1 ? '' : 's'})` : ''}. Não dá para desfazer.`]
+    : ['Sai do Radarr/Sonarr. Não há ficheiros para apagar.'];
+  if (unseen > 0) lines.push(`Ainda não viste ${unseen} ${unseen === 1 ? 'episódio' : 'episódios'}.`);
+  else if (i.kind === 'movie' && i.watched === false) lines.push('Ainda não viste este filme.');
+  $('detail').innerHTML = `<div class="confirm"><h2>${i.has_file ? 'Apagar' : 'Tirar da lista'} ${esc(what)}?</h2>
+    ${lines.map(l => `<p>${l}</p>`).join('')}<p class="err" role="alert"></p>
+    <div class="actions"><button class="kill" data-go="${which}">${i.has_file ? 'Apagar de vez' : 'Tirar da lista'}</button><button data-back autofocus>Cancelar</button></div></div>`;
+  $('detail').querySelector('[data-back]').focus();
+}
+
+async function doDelete(i, which, btn) {
+  const label = btn.textContent, err = $('detail').querySelector('.err');
+  btn.disabled = true; btn.textContent = 'A apagar...'; err.textContent = '';
+  try {
+    const r = await fetch(`/api/library/${i.kind}/${i.id}${which === 'all' ? '' : '/season/' + which}`, { method: 'DELETE' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Não deu para apagar.');
+    $('detail').close();
+  } catch (e) {
+    err.textContent = e instanceof TypeError ? 'Sem ligação ao servidor. Confirma na lista se foi apagado.' : e.message;
+    btn.disabled = false; btn.textContent = label;
+  }
+  load();
 }
 
 async function load() {
@@ -177,11 +218,21 @@ async function load() {
   }
 }
 
-$('chips').onclick = e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; render(); } };
+$('chips').onclick = e => { const b = e.target.closest('button'); if (b) {
+  filter = b.dataset.f;
+  if (filter === 'seen') $('sort').value = 'size';  // quem vai aos vistos quer libertar espaço
+  render();
+} };
 $('q').oninput = render;
 $('sort').onchange = render;
 $('grid').onclick = e => { const b = e.target.closest('.item'); if (b) openDetail(data.items[b.dataset.n]); };
-$('detail').onclick = e => { if (e.target === $('detail') || e.target.closest('[data-close]')) $('detail').close(); };
+$('detail').onclick = e => {
+  const b = e.target.closest('button');
+  if (e.target === $('detail') || (b && 'close' in b.dataset)) $('detail').close();
+  else if (b && b.dataset.del) askDelete(current, b.dataset.del);
+  else if (b && b.dataset.go) doDelete(current, b.dataset.go, b);
+  else if (b && 'back' in b.dataset) openDetail(current);
+};
 load();
 // a página fica aberta no Homarr: atualiza sozinha, mas não por baixo de um detalhe aberto
 setInterval(() => { if (!document.hidden && !$('detail').open) load(); }, 300000);
