@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
+from typing import Literal
 import httpx
 import asyncio
 import json
@@ -10,6 +11,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from library import Library
 from pipeline import Pipeline, delete_torrent, new_request
 from season_view import build_season
 
@@ -37,6 +39,7 @@ JELLYFIN_URL = os.getenv("JELLYFIN_URL", "http://jellyfin:8096")
 JELLYFIN_KEY = os.getenv("JELLYFIN_KEY", "")
 
 pipeline = Pipeline(RDT_URL, SONARR_URL, SONARR_KEY, RADARR_URL, RADARR_KEY, JELLYFIN_URL, JELLYFIN_KEY)
+library = Library(SONARR_URL, SONARR_KEY, RADARR_URL, RADARR_KEY, JELLYFIN_URL, JELLYFIN_KEY)
 
 TORRENTIO_CONFIG = "language=portuguese|sort=qualitysize"
 if TORBOX_TOKEN:
@@ -229,6 +232,48 @@ async def get_season_torrents(imdb_id: str, season: int, episodes: int = Query(g
 
     found = dict(await asyncio.gather(*(one(ep) for ep in range(1, episodes + 1))))
     return build_season(found, BR_KEYWORDS, BR_WORDS)
+
+
+@app.get("/biblioteca", response_class=HTMLResponse)
+async def library_page():
+    return open("library.html").read()
+
+
+@app.get("/api/library")
+async def get_library():
+    return await library.listing()
+
+
+@app.get("/api/library/poster/{kind}/{id_}")
+async def get_poster(kind: Literal["movie", "tv"], id_: int):
+    img = await library.poster(kind, id_)
+    if img is None:
+        raise HTTPException(status_code=404)
+    return Response(img, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+async def _delete_from_library(kind, id_, action):
+    if pipeline.busy(kind, id_):
+        raise HTTPException(status_code=409, detail="Há um download deste título em curso. Espera que acabe ou remove-o no Status.")
+    try:
+        return await action()
+    except httpx.HTTPStatusError as e:
+        code = e.response.status_code
+        raise HTTPException(status_code=404 if code == 404 else 502,
+                            detail="Este título já não existe." if code == 404 else f"O Radarr/Sonarr recusou ({code}).")
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="O Radarr/Sonarr não respondeu. Confirma na lista se foi apagado.")
+
+
+@app.delete("/api/library/{kind}/{id_}")
+async def delete_title(kind: Literal["movie", "tv"], id_: int):
+    await _delete_from_library(kind, id_, lambda: library.delete(kind, id_))
+    return {"ok": True}
+
+
+@app.delete("/api/library/tv/{id_}/season/{season}")
+async def delete_season(id_: int, season: int):
+    return {"ok": True, "deleted": await _delete_from_library("tv", id_, lambda: library.delete_season(id_, season))}
 
 
 @app.get("/status", response_class=HTMLResponse)

@@ -191,6 +191,10 @@ class Pipeline:
         if r["stage"] == "imported":
             await self.check_jellyfin(c, r)
 
+    def busy(self, type_, arr_id):
+        """Há um pedido deste título ainda a descarregar ou a importar?"""
+        return any(r["type"] == type_ and r["arr_id"] == arr_id and r["stage"] in ACTIVE for r in self.db.values())
+
     # ---------- Sonarr / Radarr ----------
 
     def _folder(self, r, t):

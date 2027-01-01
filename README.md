@@ -65,6 +65,9 @@ uvicorn app:app --port 8888
 
 - `GET /` — UI de busca (`index.html`)
 - `GET /status` — dashboard de downloads/import em andamento (`status.html`)
+- `GET /biblioteca` — o que há no servidor: capas, tamanho, qualidade e o que já foi visto (`library.html`; com `?embed=1` perde o menu e o fundo, para o iframe do Homarr)
+- `GET /api/library` — Radarr + Sonarr + Jellyfin cruzados por id TMDB/TVDB (`library.py`)
+- `DELETE /api/library/{movie|tv}/{id}` e `DELETE /api/library/tv/{id}/season/{n}` — apagam pelo Radarr/Sonarr, **sem login e sem reciclagem** (decisão de 2027-01-01); recusados (409) se houver um download do título em curso
 - `GET /api/search` — busca TMDB
 - `GET /api/show/{tmdb_id}` — detalhes de um título
 - `GET /api/torrents/movie/{imdb_id}` — streams de filme via Torrentio
@@ -77,5 +80,5 @@ uvicorn app:app --port 8888
 ## Testes
 
 ```bash
-python -m unittest test_release_parser test_pipeline test_season_view
+python -m unittest test_release_parser test_pipeline test_season_view test_library
 ```

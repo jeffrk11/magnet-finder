@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biblioteca</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #111; color: #eee; font-family: sans-serif; padding: 16px; }
+  body.embed { background: transparent; padding: 10px; }
+  .embed nav { display: none; }
+  nav { display: flex; gap: 12px; margin-bottom: 16px; }
+  nav a { color: #888; text-decoration: none; font-size: 15px; }
+  nav a.active { color: #e94560; font-weight: bold; }
+  button, input, select { font: inherit; color: #eee; background: #262626; border: 1px solid #383838; border-radius: 8px; padding: 7px 12px; font-size: 13px; }
+  button, select { cursor: pointer; }
+  :focus-visible { outline: 2px solid #e94560; outline-offset: 2px; }
+  .summary { font-size: 14px; color: #bbb; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+  .summary b { color: #fff; }
+  .disk { background: #1a1a1ae6; border: 1px solid #2c2c2c; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
+  .big { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .big div { font-size: 14px; color: #aaa; }
+  .big b { font-size: 32px; color: #fff; margin-right: 6px; white-space: nowrap; }
+  .bar { display: flex; gap: 2px; height: 22px; margin: 10px 0; border-radius: 4px; overflow: hidden; }
+  .bar i { min-width: 3px; flex-basis: 0; }
+  .movie { background: #338ced; } .tv { background: #e76624; } .rest { background: #6b6b6b; } .free { background: #303030; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: #bbb; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+  .legend b { color: #fff; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .tools input { flex: 1 1 160px; min-width: 0; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button[aria-pressed=true] { background: #e94560; border-color: #e94560; color: #fff; }
+  .warn { background: #33280f; color: #f5b041; border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 14px 12px; }
+  .item { align-self: start; background: none; border: 0; padding: 0; text-align: left; min-width: 0; }
+  .cover { position: relative; aspect-ratio: 2/3; border-radius: 8px; overflow: hidden; background: #262626; display: flex; align-items: center; justify-content: center; text-align: center; color: #888; font-size: 13px; }
+  .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .item:hover .cover { box-shadow: 0 0 0 2px #e94560; }
+  .item.none .cover img { filter: grayscale(1) brightness(.5); }
+  .tag { position: absolute; top: 6px; right: 6px; background: #2ecc71; color: #000; font-size: 11px; font-weight: bold; padding: 2px 7px; border-radius: 10px; }
+  .tag.off { background: #000b; color: #ccc; }
+  .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #000a; }
+  .progress i { display: block; height: 100%; background: #2ecc71; }
+  .name { font-size: 13px; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { font-size: 12px; color: #999; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .empty { padding: 32px; text-align: center; color: #888; }
+  dialog { margin: auto; width: min(620px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; background: #1e1e1e; color: #eee; border: 1px solid #383838; border-radius: 12px; padding: 18px; }
+  dialog::backdrop { background: #000a; }
+  .head { display: flex; gap: 14px; }
+  .head .cover { width: 110px; flex-shrink: 0; align-self: flex-start; }
+  .head .info { flex: 1; min-width: 0; }
+  .head h2 { font-size: 19px; }
+  .info p { font-size: 13px; color: #aaa; margin-top: 5px; overflow-wrap: anywhere; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  a.btn { background: #e94560; color: #fff; text-decoration: none; border-radius: 8px; padding: 8px 14px; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; color: #888; font-weight: normal; font-size: 12px; }
+  th, td { padding: 7px 6px; border-bottom: 1px solid #2c2c2c; }
+  th:last-child, td:last-child { text-align: right; }
+  tr.none td { color: #777; }
+  button.danger { background: #3a1820; border-color: #6b2636; color: #ff8fa0; }
+  button.kill { background: #e5484d; border-color: #e5484d; color: #fff; font-weight: bold; }
+  button.mini { padding: 4px 9px; font-size: 12px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .confirm p { font-size: 14px; color: #ccc; margin-top: 10px; line-height: 1.45; }
+  .confirm .err { color: #ff8fa0; }
+  @media (max-width: 520px) { dialog .q { display: none; } dialog { padding: 14px; } th, td { padding: 7px 4px; } .grid { grid-template-columns: repeat(3, 1fr); gap: 12px 8px; } .tag { font-size: 10px; } .big b { font-size: 24px; } }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/">Buscar</a>
+  <a href="/biblioteca" class="active">Biblioteca</a>
+  <a href="/status">Status</a>
+</nav>
+<div class="summary" id="summary">Carregando...</div>
+<div class="tools">
+  <div class="chips" id="chips"></div>
+  <input id="q" type="search" placeholder="Procurar na biblioteca" aria-label="Procurar na biblioteca">
+  <select id="sort" aria-label="Ordenar">
+    <option value="added">Mais recentes</option>
+    <option value="size">Maiores</option>
+    <option value="title">Nome</option>
+  </select>
+</div>
+<div id="warn"></div>
+<div id="grid" class="grid"></div>
+<dialog id="detail"></dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+if (new URLSearchParams(location.search).has('embed')) document.body.classList.add('embed');
+
+const FILTERS = [
+  ['all', 'Tudo', i => i.has_file],
+  ['movie', 'Filmes', i => i.has_file && i.kind === 'movie'],
+  ['tv', 'Séries', i => i.has_file && i.kind === 'tv'],
+  ['unseen', 'Não vistos', i => i.watched === false],
+  ['seen', 'Já vistos', i => i.watched === true],
+  ['none', 'Sem ficheiro', i => !i.has_file],
+];
+let data = { items: [], errors: [] }, filter = 'all';
+
+const gb = b => b >= 1e9 ? (b / 1e9).toLocaleString('pt', { maximumFractionDigits: b < 1e10 ? 1 : 0 }) + ' GB' : Math.round(b / 1e6) + ' MB';
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const cover = i => `${esc(i.title)}<img loading="lazy" alt="" src="/api/library/poster/${i.kind}/${i.id}" onerror="this.remove()">`;
+const meta = i => !i.has_file ? 'sem ficheiro' : gb(i.size) + (i.kind === 'tv' ? ` · ${i.have}/${i.total} ep.` : i.quality ? ` · ${esc(i.quality)}` : '');
+
+function card(i, n) {
+  let mark = '';
+  if (i.watched) mark = '<span class="tag">✓ visto</span>';
+  else if (i.kind === 'tv' && i.watched_episodes > 0)
+    mark = `<span class="progress"><i style="width:${100 * i.watched_episodes / i.have}%"></i></span>`;
+  return `<button class="item ${i.has_file ? '' : 'none'}" data-n="${n}" title="${esc(i.title)}">
+    <div class="cover">${cover(i)}${mark}</div>
+    <div class="name">${esc(i.title)}</div><div class="meta">${meta(i)}</div></button>`;
+}
+
+function render() {
+  $('chips').innerHTML = FILTERS.map(([k, label, f]) =>
+    `<button data-f="${k}" aria-pressed="${k === filter}">${label} ${data.items.filter(f).length}</button>`).join('');
+  const q = plain($('q').value.trim()), by = $('sort').value;
+  const test = FILTERS.find(f => f[0] === filter)[2];
+  const list = data.items.map((i, n) => [i, n])
+    .filter(([i]) => test(i) && (!q || plain(i.title + ' ' + i.original).includes(q)))
+    .sort(([a], [b]) => by === 'size' ? b.size - a.size : by === 'title' ? a.title.localeCompare(b.title, 'pt') : b.added.localeCompare(a.added));
+  $('grid').innerHTML = list.map(([i, n]) => card(i, n)).join('');
+  if (!list.length) $('grid').innerHTML = '<div class="empty" style="grid-column:1/-1">Nada aqui.</div>';
+}
+
+function disk(have) {
+  const d = data.disk, size = k => have.filter(i => i.kind === k).reduce((s, i) => s + i.size, 0);
+  const used = d.total - d.free, movie = size('movie'), tv = size('tv'), count = k => have.filter(i => i.kind === k).length;
+  // sem o Radarr ou o Sonarr não se sabe quanto do disco é mídia: mostra só usado e livre
+  const known = !data.errors.some(e => e === 'Radarr' || e === 'Sonarr');
+  const parts = (known
+    ? [['movie', `${count('movie')} filmes`, movie], ['tv', `${count('tv')} séries`, tv], ['rest', 'Resto do servidor', Math.max(0, used - movie - tv)]]
+    : [['rest', 'Usado', used]]).concat([['free', 'Livre', d.free]]);
+  const pct = b => Math.round(100 * b / d.total) + '%';
+  return `<div class="disk"><div class="big"><div><b>${gb(used)}</b>usados (${pct(used)})</div><div><b>${gb(d.free)}</b>livres</div></div>
+    <div class="bar" role="img" aria-label="Disco: ${parts.map(p => `${p[1]} ${gb(p[2])}`).join(', ')}">${parts.map(([c, l, b]) =>
+      `<i class="${c}" style="flex-grow:${b / d.total}" title="${l}: ${gb(b)} (${pct(b)})"></i>`).join('')}</div>
+    <div class="legend">${parts.map(([c, l, b]) => `<span><i class="${c}"></i>${l} <b>${gb(b)}</b></span>`).join('')}</div></div>`;
+}
+
+function summary() {
+  const have = data.items.filter(i => i.has_file);
+  $('summary').innerHTML = data.disk ? disk(have) : `<b>${gb(have.reduce((s, i) => s + i.size, 0))}</b> de mídia`;
+  $('warn').innerHTML = data.errors.length
+    ? `<div class="warn">Sem resposta de: ${data.errors.map(esc).join(', ')}. A lista pode estar incompleta.</div>` : '';
+}
+
+let current = null;
+function openDetail(i) {
+  current = i;
+  const lines = [[i.original, i.year].filter(Boolean).join(' · ')];
+  if (i.has_file) lines.push([gb(i.size), i.quality, (i.languages || []).join(', ')].filter(Boolean).join(' · '));
+  else lines.push('Sem ficheiro no servidor');
+  if (i.kind === 'tv') lines.push(`${i.have} de ${i.total} episódios` + (i.watched_episodes === null ? '' : ` · ${i.watched_episodes} vistos`));
+  else if (i.watched !== null) lines.push(i.watched ? 'Já visto' : 'Não visto');
+  if (i.file) lines.push(i.file);
+  const link = i.jellyfin_id
+    ? `<a class="btn" target="_blank" rel="noopener" href="http://${location.hostname}:8096/web/#/details?id=${i.jellyfin_id}">Ver no Jellyfin</a>` : '';
+  const seasons = (i.seasons || []).map(s => `<tr class="${s.have ? '' : 'none'}"><td>${s.season ? 'Temporada ' + s.season : 'Especiais'}</td>
+    <td>${s.have}/${s.total}</td><td>${s.have && s.watched !== null ? s.watched : '–'}</td><td class="q">${esc(s.quality) || '–'}</td><td>${s.have ? gb(s.size) : '–'}</td>
+    <td>${s.have ? `<button class="mini danger" data-del="${s.season}">Apagar</button>` : ''}</td></tr>`).join('');
+  $('detail').innerHTML = `<div class="head"><div class="cover">${cover(i)}</div><div class="info"><h2>${esc(i.title)}</h2>
+    ${lines.filter(Boolean).map(l => `<p>${esc(l)}</p>`).join('')}
+    <div class="actions">${link}${i.has_file ? '' : `<a class="btn" target="_blank" rel="noopener" href="/?type=${i.kind}&q=${encodeURIComponent(i.original || i.title)}">Procurar versão</a>`}
+      <button class="danger" data-del="all">${i.has_file ? 'Apagar ' + (i.kind === 'tv' ? 'série' : 'filme') : 'Tirar da lista'}</button><button data-close>Fechar</button></div></div></div>
+    ${seasons ? `<table><tr><th>Temporada</th><th>Episódios</th><th>Vistos</th><th class="q">Qualidade</th><th>Tamanho</th><th></th></tr>${seasons}</table>` : ''}`;
+  if (!$('detail').open) $('detail').showModal();
+}
+
+// confirmação dentro do mesmo diálogo: diz o que sai, quanto liberta e o que ainda não foi visto
+function askDelete(i, which) {
+  const s = which === 'all' ? null : i.seasons.find(x => x.season === +which);
+  const what = s ? `${i.title}, ${s.season ? 'temporada ' + s.season : 'especiais'}` : i.title;
+  const have = s ? s.have : i.have, seen = s ? s.watched : i.watched_episodes;
+  const unseen = i.kind === 'tv' && seen !== null ? have - seen : 0;
+  const lines = i.has_file
+    ? [`Liberta <b>${gb(s ? s.size : i.size)}</b>${i.kind === 'tv' ? ` (${have} episódio${have === 1 ? '' : 's'})` : ''}. Não dá para desfazer.`]
+    : ['Sai do Radarr/Sonarr. Não há ficheiros para apagar.'];
+  if (unseen > 0) lines.push(`Ainda não viste ${unseen} ${unseen === 1 ? 'episódio' : 'episódios'}.`);
+  else if (i.kind === 'movie' && i.watched === false) lines.push('Ainda não viste este filme.');
+  $('detail').innerHTML = `<div class="confirm"><h2>${i.has_file ? 'Apagar' : 'Tirar da lista'} ${esc(what)}?</h2>
+    ${lines.map(l => `<p>${l}</p>`).join('')}<p class="err" role="alert"></p>
+    <div class="actions"><button class="kill" data-go="${which}">${i.has_file ? 'Apagar de vez' : 'Tirar da lista'}</button><button data-back autofocus>Cancelar</button></div></div>`;
+  $('detail').querySelector('[data-back]').focus();
+}
+
+async function doDelete(i, which, btn) {
+  const label = btn.textContent, err = $('detail').querySelector('.err');
+  btn.disabled = true; btn.textContent = 'A apagar...'; err.textContent = '';
+  try {
+    const r = await fetch(`/api/library/${i.kind}/${i.id}${which === 'all' ? '' : '/season/' + which}`, { method: 'DELETE' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'Não deu para apagar.');
+    $('detail').close();
+  } catch (e) {
+    err.textContent = e instanceof TypeError ? 'Sem ligação ao servidor. Confirma na lista se foi apagado.' : e.message;
+    btn.disabled = false; btn.textContent = label;
+  }
+  load();
+}
+
+async function load() {
+  try {
+    const r = await fetch('/api/library');
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    summary(); render();
+  } catch (e) {
+    $('warn').innerHTML = '<div class="warn">Não deu para carregar a biblioteca.</div>';
+    if (!data.items.length) $('summary').textContent = '';
+  }
+}
+
+$('chips').onclick = e => { const b = e.target.closest('button'); if (b) {
+  filter = b.dataset.f;
+  if (filter === 'seen') $('sort').value = 'size';  // quem vai aos vistos quer libertar espaço
+  render();
+} };
+$('q').oninput = render;
+$('sort').onchange = render;
+$('grid').onclick = e => { const b = e.target.closest('.item'); if (b) openDetail(data.items[b.dataset.n]); };
+$('detail').onclick = e => {
+  const b = e.target.closest('button');
+  if (e.target === $('detail') || (b && 'close' in b.dataset)) $('detail').close();
+  else if (b && b.dataset.del) askDelete(current, b.dataset.del);
+  else if (b && b.dataset.go) doDelete(current, b.dataset.go, b);
+  else if (b && 'back' in b.dataset) openDetail(current);
+};
+load();
+// a página fica aberta no Homarr: atualiza sozinha, mas não por baixo de um detalhe aberto
+setInterval(() => { if (!document.hidden && !$('detail').open) load(); }, 300000);
+</script>
+</body>
+</html>

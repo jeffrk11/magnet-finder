@@ -80,6 +80,7 @@
 <body>
 <nav style="display:flex;gap:12px;margin-bottom:16px;">
   <a href="/" style="color:#e94560;font-weight:bold;text-decoration:none;font-size:15px;">Buscar</a>
+  <a href="/biblioteca" style="color:#888;text-decoration:none;font-size:15px;">Biblioteca</a>
   <a href="/status" style="color:#888;text-decoration:none;font-size:15px;">Status</a>
 </nav>
 <h1>Magnet Finder</h1>
@@ -133,6 +134,15 @@ const BR_RE = /dual|portugu|bludv|comando|legendad/i;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const EP_OPTIONS = '<option value="0">Temporada completa</option><option value="all">Episódio a episódio</option>';
 const pad = n => String(n).padStart(2, '0');
+
+// vindo da Biblioteca ("Procurar versão"): /?type=movie&q=Título
+window.addEventListener('DOMContentLoaded', () => {
+  const p = new URLSearchParams(location.search);
+  if (!p.get('q')) return;
+  document.getElementById('type').value = p.get('type') === 'movie' ? 'movie' : 'tv';
+  document.getElementById('q').value = p.get('q');
+  search();
+});
 
 function toggleBR() {
   onlyBR = !onlyBR;
