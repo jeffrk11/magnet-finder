@@ -18,6 +18,16 @@
   :focus-visible { outline: 2px solid #e94560; outline-offset: 2px; }
   .summary { font-size: 14px; color: #bbb; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
   .summary b { color: #fff; }
+  .disk { background: #1a1a1ae6; border: 1px solid #2c2c2c; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
+  .big { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .big div { font-size: 14px; color: #aaa; }
+  .big b { font-size: 32px; color: #fff; margin-right: 6px; white-space: nowrap; }
+  .bar { display: flex; gap: 2px; height: 22px; margin: 10px 0; border-radius: 4px; overflow: hidden; }
+  .bar i { min-width: 3px; flex-basis: 0; }
+  .movie { background: #338ced; } .tv { background: #e76624; } .rest { background: #6b6b6b; } .free { background: #303030; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: #bbb; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+  .legend b { color: #fff; }
   .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
   .tools input { flex: 1 1 160px; min-width: 0; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -50,7 +60,7 @@
   th, td { padding: 7px 6px; border-bottom: 1px solid #2c2c2c; }
   th:last-child, td:last-child { text-align: right; }
   tr.none td { color: #777; }
-  @media (max-width: 520px) { .grid { grid-template-columns: repeat(3, 1fr); gap: 12px 8px; } .tag { font-size: 10px; } }
+  @media (max-width: 520px) { .grid { grid-template-columns: repeat(3, 1fr); gap: 12px 8px; } .tag { font-size: 10px; } .big b { font-size: 24px; } }
 </style>
 </head>
 <body>
@@ -115,10 +125,24 @@ function render() {
   if (!list.length) $('grid').innerHTML = '<div class="empty" style="grid-column:1/-1">Nada aqui.</div>';
 }
 
+function disk(have) {
+  const d = data.disk, size = k => have.filter(i => i.kind === k).reduce((s, i) => s + i.size, 0);
+  const used = d.total - d.free, movie = size('movie'), tv = size('tv'), count = k => have.filter(i => i.kind === k).length;
+  // sem o Radarr ou o Sonarr não se sabe quanto do disco é mídia: mostra só usado e livre
+  const known = !data.errors.some(e => e === 'Radarr' || e === 'Sonarr');
+  const parts = (known
+    ? [['movie', `${count('movie')} filmes`, movie], ['tv', `${count('tv')} séries`, tv], ['rest', 'Resto do servidor', Math.max(0, used - movie - tv)]]
+    : [['rest', 'Usado', used]]).concat([['free', 'Livre', d.free]]);
+  const pct = b => Math.round(100 * b / d.total) + '%';
+  return `<div class="disk"><div class="big"><div><b>${gb(used)}</b>usados (${pct(used)})</div><div><b>${gb(d.free)}</b>livres</div></div>
+    <div class="bar" role="img" aria-label="Disco: ${parts.map(p => `${p[1]} ${gb(p[2])}`).join(', ')}">${parts.map(([c, l, b]) =>
+      `<i class="${c}" style="flex-grow:${b / d.total}" title="${l}: ${gb(b)} (${pct(b)})"></i>`).join('')}</div>
+    <div class="legend">${parts.map(([c, l, b]) => `<span><i class="${c}"></i>${l} <b>${gb(b)}</b></span>`).join('')}</div></div>`;
+}
+
 function summary() {
-  const have = data.items.filter(i => i.has_file), count = k => have.filter(i => i.kind === k).length;
-  $('summary').innerHTML = `<b>${count('movie')}</b> filmes · <b>${count('tv')}</b> séries · <b>${gb(have.reduce((s, i) => s + i.size, 0))}</b> usados`
-    + (data.disk ? ` · <b>${gb(data.disk.free)}</b> livres` : '');
+  const have = data.items.filter(i => i.has_file);
+  $('summary').innerHTML = data.disk ? disk(have) : `<b>${gb(have.reduce((s, i) => s + i.size, 0))}</b> de mídia`;
   $('warn').innerHTML = data.errors.length
     ? `<div class="warn">Sem resposta de: ${data.errors.map(esc).join(', ')}. A lista pode estar incompleta.</div>` : '';
 }
